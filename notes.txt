@@ -1,0 +1,53 @@
+# Mega Man 2 (USA) recomp - notes
+
+## Phase 1: the game (2026-11-16)
+
+ROM: megaman2.nes (262,160 bytes = 16-byte iNES header + 256 KiB PRG)
+  SHA-1 (file)      2290d8d839a303219e9327ea1451c5eea430f53d
+  MD5 (file)        8e4bc5b03ffbd4ef91400e92e50dd294
+  SHA-1 (no header) 2ec08f9341003ded125458df8697ca5ef09d2209
+  CRC32 (PRG)       0fcfc04d
+  = TASVideos "Good" version "Megaman II (U) [!].nes" (tasvideos.org/10G), same SHA-1 and MD5.
+  Use this same file everywhere (recomp, Mesen, release restore_rom.py).
+
+Header: 4E 45 53 1A 10 00 10 00 00..  (iNES 1.0, bytes 8-15 clean)
+  PRG 16 x 16 KiB = 256 KiB, CHR 0 = 8 KiB CHR RAM (the game writes its tiles, like Contra/BOS)
+  Mapper 1 (MMC1), board SGROM (256K PRG + CHR RAM). Supported (MAPPERS.md, MMC1 board wiring).
+  Byte 6 = $10: header mirroring bit is ignored by MMC1 (the game sets it), no battery, no trainer.
+  MMC1: switchable 16 KiB bank at $8000, last bank (15) fixed at $C000-$FFFF.
+  Vectors (bank 15): NMI $CFF0, RESET $FFE0, IRQ $FFE0 (no IRQ used: MMC1 has none).
+
+HUD split: NONE expected.
+  No sprite-0 hit loop anywhere: 0x "BIT $2002" in the ROM, no 2C 02 20 50/70 FB.
+  The 4 "LDA $2002" are vblank waits (bank 14 $8006/$800B: LDA $2002 BPL / BMI loops at
+  start-up) and $2002 latch resets before $2005/$2006 writes (bank 15 $D00F, $D034).
+  Only 2 "STA $2005" in the whole ROM (bank 15 $D054, $D068, in the NMI): one scroll per
+  frame -> one band. Energy bars must then be sprites (check in Phase 5: "fixed on screen").
+  1 "STA $4014" (OAM DMA, bank 15 $D019).
+
+Engine: ~/Projects/nesrecomp on dd2-240hz at 826fbbf (thread pinning included). Good.
+PASSWORD_SAVE (nesrecomp_add_cycle_game option): only a one-line text note file beside the
+  executable, shown and editable in the launcher ("Password" label). It does NOT type the
+  password into the game. Useful as a convenience: PASSWORD_SAVE megaman2_password.txt.
+
+Ideas for Phase 3 (route): no cheat code, but passwords work as one: a known password
+  (all 8 Robot Masters beaten + 4 E-tanks) on the title's PASS WORD screen goes straight to
+  Wily's castle; one with no bosses gives the stage select. Both make the route reach real
+  gameplay fast. Difficulty select (Normal/Difficult) on the title.
+
+## Phase 2: project (2026-11-16)
+
+Files copied from NinjaGaiden1Recomp (d207f56) and renamed (ng1 -> mm2, menu keys mm2.*,
+NG1_ROM -> MM2_ROM, repo name MegaMan2Recomp in the release files).
+  src/mm2_extras.c: identifiers and menu help texts renamed; the NG1 measurement comments
+  are kept as history (header says so). Two NG1-only rules turned off:
+    HUD_SPLIT_LINE = -1 (was 56: MM2 has no split)
+    item_tile() = false (was $ED-$FB, NG1's lanterns; CHR RAM here)
+  Still NG1's until measured: Camera easing windows 6/8 (IDEAS.md: MM2 walk period 8 ->
+  window 8?), Steady shots off, the sprite camera (self-detects), crop 8.
+  Compile-check OK (gcc -Wall -Wextra, with and without CYC_WITH_RECOMP_UI) against
+  NinjaGaiden1Recomp's nesrecomp 826fbbf / recomp-ui c099b88 headers.
+CMakeLists: PLAYERS 1, NTSC, PASSWORD_SAVE "megaman2_password.txt" (launcher note; ignored by git).
+restore_rom.py EXPECTED (SHA-256 after header) = 1e588d435e75d80c5c0b578b4fa8d196f2cf4346c11c9a7b7e435d768828ad01
+tools/glide_harness.c and tools/make_routes.py are still NG1's (marked): Phase 3/5 rewrite.
+To do before release: an original icon packaging/linux/mm2recomp.png.

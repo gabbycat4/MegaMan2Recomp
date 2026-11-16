@@ -1,0 +1,42 @@
+# MEGA MAN 2 - NEXT STEPS (run in fish, one block at a time)
+# ==========================================================
+# Phase 2: project folder and first boot. Claude already copied and renamed the files
+# from NinjaGaiden1Recomp (CMakeLists, src/mm2_extras.c, tools, packaging, release
+# workflow, game.toml). Still to make later: an original icon (packaging/linux/mm2recomp.png).
+#
+# 1) git repository and the two submodules (engine + menu)
+cd ~/Projects/megaman2recomp
+git init; git branch -m main
+git submodule add -b dd2-240hz https://github.com/gabbycat4/nesrecomp.git nesrecomp
+git submodule add https://github.com/mstan/recomp-ui.git recomp-ui
+cd nesrecomp; git checkout 826fbbf; cd ..
+cd recomp-ui; git checkout c099b88; cd ..
+git add nesrecomp recomp-ui
+git submodule update --init --recursive
+#
+# 2) Stage everything and check the pins: must say 826fbbf... nesrecomp, c099b88... recomp-ui
+cd ~/Projects/megaman2recomp
+git add -A
+git ls-files --stage nesrecomp recomp-ui
+#   If recomp-ui is not c099b88: cd recomp-ui; git checkout c099b88; cd ..; git add recomp-ui
+#   Check no game data is staged (should print nothing):
+git diff --cached --name-only | grep -i '\.nes$'
+#
+# 3) First commit, then the playbook's pin check on the commit itself
+cd ~/Projects/megaman2recomp
+git commit -m "Mega Man 2: project from NinjaGaiden1Recomp (MMC1, CHR RAM, no HUD split)"
+git ls-tree HEAD nesrecomp recomp-ui
+#
+# 4) Headless build and first boot
+cd ~/Projects/megaman2recomp
+cmake -S . -B build-headless -G Ninja -DCMAKE_BUILD_TYPE=Release -DNESRECOMP_HEADLESS=ON
+cmake --build build-headless --parallel
+./build-headless/mm2recomp megaman2.nes --frames 600 --screenshot boot.png
+#
+# 5) A probe for Phase 3: a screenshot every 100 frames, no buttons, to time the
+#    Capcom logo, the intro and the title (Claude reads the pictures)
+cd ~/Projects/megaman2recomp
+mkdir -p shots
+./build-headless/mm2recomp megaman2.nes --frames 2400 --shot-every 100 --screenshot shots/probe.png
+#
+#   Then tell Claude it's done (and paste anything red from steps 1-4).

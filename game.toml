@@ -1,0 +1,4 @@
+[game]
+output_prefix = "mm2"
+name = "Mega Man 2"
+cycle_accurate = true

@@ -1,0 +1,16 @@
+build/
+build-*/
+shots/
+frames/
+generated/
+*.nes
+*.png
+*.log
+capture.txt
+mm2_cyc*.c
+mm2_cyc_views.txt
+_to_delete/
+__pycache__/
+!packaging/**/*.png
+_config-before*.ini
+megaman2_password.txt
