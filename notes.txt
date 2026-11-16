@@ -68,3 +68,16 @@ Harvest: 8 x 9000 frames -> seeds 8,031 ROM addresses; capture.txt empty (no RAM
 Rerun: all 8 routes native 100.0%, miss-log 0.
 Logs for Phase 5: logs/<boss>.scroll.log / .oam.log (random play, 9000 frames each).
 Next: real play (bosses, Wily, ending) via build-play diagnostics + replay_diagnostic.py.
+
+Real play (2026-11-16 02:40-04:56, whole game beaten): only segments 458-817 survived.
+  The engine keeps one hour per session: CYC_REPLAY_SEGMENTS 360 x 600 frames
+  (nesrecomp/runner/cyc/cyc_replay.h); older segments are deleted while playing.
+  -> For long sessions quit and restart the game every ~50 min (each session keeps its hour).
+  Surviving hour (shots/hour_sheet.png, rendered from the PICI chunk of each .state):
+  Wily stages from the rocky one (458) through the boss rush (698-762), Wily Machine,
+  alien (778-794), ending + credits (802-817).
+  Replay (replay-20261116-045718): no divergence; 320 of 360 segments added addresses;
+  seeds 8,031 -> 14,637.
+  Missing (lost hour): weapon-get / Dr. Light item screens, Wily 1 (dragon) -> top-up session.
+Tool: ~/work/states.py (Claude's) renders a contact sheet of segment start pictures from
+  the .state files (chunks: 32-byte header, then tag u32-len data; PICI = 256x240 u16 colour indices).
