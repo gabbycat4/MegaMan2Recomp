@@ -1,0 +1,40 @@
+== bubble
+mode=native frames=9000 cycles=268022135 native_cycles=268022128 (100.0%)
+native_intervals: cycles=0 spans=0
+  interpreted: ROM 0 (0.0%, add to cycle_seed_file)  RAM 0 (0.0%, CPU RAM code no view covers: --capture-log)
+miss-log: 0 ROM addresses started an instruction on the interpreter this run -> seeds.txt
+== air
+mode=native frames=9000 cycles=268022130 native_cycles=268022123 (100.0%)
+native_intervals: cycles=0 spans=0
+  interpreted: ROM 0 (0.0%, add to cycle_seed_file)  RAM 0 (0.0%, CPU RAM code no view covers: --capture-log)
+miss-log: 0 ROM addresses started an instruction on the interpreter this run -> seeds.txt
+== quick
+mode=native frames=9000 cycles=268022122 native_cycles=268022115 (100.0%)
+native_intervals: cycles=0 spans=0
+  interpreted: ROM 0 (0.0%, add to cycle_seed_file)  RAM 0 (0.0%, CPU RAM code no view covers: --capture-log)
+miss-log: 0 ROM addresses started an instruction on the interpreter this run -> seeds.txt
+== heat
+mode=native frames=9000 cycles=268022128 native_cycles=268022121 (100.0%)
+native_intervals: cycles=0 spans=0
+  interpreted: ROM 0 (0.0%, add to cycle_seed_file)  RAM 0 (0.0%, CPU RAM code no view covers: --capture-log)
+miss-log: 0 ROM addresses started an instruction on the interpreter this run -> seeds.txt
+== wood
+mode=native frames=9000 cycles=268022124 native_cycles=268022117 (100.0%)
+native_intervals: cycles=0 spans=0
+  interpreted: ROM 0 (0.0%, add to cycle_seed_file)  RAM 0 (0.0%, CPU RAM code no view covers: --capture-log)
+miss-log: 0 ROM addresses started an instruction on the interpreter this run -> seeds.txt
+== metal
+mode=native frames=9000 cycles=268022134 native_cycles=268022127 (100.0%)
+native_intervals: cycles=0 spans=0
+  interpreted: ROM 0 (0.0%, add to cycle_seed_file)  RAM 0 (0.0%, CPU RAM code no view covers: --capture-log)
+miss-log: 0 ROM addresses started an instruction on the interpreter this run -> seeds.txt
+== flash
+mode=native frames=9000 cycles=268022121 native_cycles=268022114 (100.0%)
+native_intervals: cycles=0 spans=0
+  interpreted: ROM 0 (0.0%, add to cycle_seed_file)  RAM 0 (0.0%, CPU RAM code no view covers: --capture-log)
+miss-log: 0 ROM addresses started an instruction on the interpreter this run -> seeds.txt
+== crash
+mode=native frames=9000 cycles=268022123 native_cycles=268022116 (100.0%)
+native_intervals: cycles=0 spans=0
+  interpreted: ROM 0 (0.0%, add to cycle_seed_file)  RAM 0 (0.0%, CPU RAM code no view covers: --capture-log)
+miss-log: 0 ROM addresses started an instruction on the interpreter this run -> seeds.txt

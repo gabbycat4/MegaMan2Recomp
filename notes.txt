@@ -51,3 +51,20 @@ CMakeLists: PLAYERS 1, NTSC, PASSWORD_SAVE "megaman2_password.txt" (launcher not
 restore_rom.py EXPECTED (SHA-256 after header) = 1e588d435e75d80c5c0b578b4fa8d196f2cf4346c11c9a7b7e435d768828ad01
 tools/glide_harness.c and tools/make_routes.py are still NG1's (marked): Phase 3/5 rewrite.
 To do before release: an original icon packaging/linux/mm2recomp.png.
+
+## Phase 3: harvesting (2026-11-16)
+
+Probe (route_probe.txt, shots/probe_*): copyright 100-300, story 400-1900 (START skips),
+title by ~500, title START -> START/PASSWORD menu ~150 frames later, -> stage select ~50
+later. Stage-select cursor starts on Dr. Wily (centre): START alone does nothing.
+tools/make_routes.py -> routes/route_<boss>.txt: menus, cursor to the boss, random play to
+9000, START pairs every 1500 (weapon menu open/close; game over -> CONTINUE).
+  Checked (shots/check): all 8 bosses picked, gameplay reached by 1500.
+  Known weakness: a START that lands during a death/READY is ignored, the pair goes out of
+  step and the weapon menu stays open between pairs (Flash route mostly). PAIR 40 -> 120
+  helped but didn't cure it. Harmless for harvesting; the logs have paused stretches.
+  Heat's route wandered to Crash Man's stage after a game over (random D-pad on the select).
+Harvest: 8 x 9000 frames -> seeds 8,031 ROM addresses; capture.txt empty (no RAM code).
+Rerun: all 8 routes native 100.0%, miss-log 0.
+Logs for Phase 5: logs/<boss>.scroll.log / .oam.log (random play, 9000 frames each).
+Next: real play (bosses, Wily, ending) via build-play diagnostics + replay_diagnostic.py.
