@@ -327,6 +327,8 @@ static BandMotion s_bm[MAX_PF_BANDS], s_bm_prev[MAX_PF_BANDS];
 static BandMotion s_bmy[MAX_PF_BANDS], s_bmy_prev[MAX_PF_BANDS];
 static int        s_band_dy[MAX_PF_BANDS];
 static const double EASE_GAIN = 0.15;
+static bool s_in_bands;                    /* ease_band() is easing the scenery (bands_frame) */
+static const double FAST_STEP = 3, FAST_ACCEL = 4.0 / 3.0;
 
 static void ease_band(BandMotion *m, double d, bool jump)
 {
@@ -354,7 +356,13 @@ static void ease_band(BandMotion *m, double d, bool jump)
          * behind, then overshot to 1.73 and wobbled 1.6/1.7 for ~10 frames
          * catching up: the fence looked jarring at every start. So a start
          * begins at the last run's speed (WALK_SPEED the first time). */
-        bool rest = m->hist[EASE_MAX - 1] == 0 && fabs(m->x - m->d0) < 0.01;   /* stopped, picture caught up */
+        /* At rest = no step for the whole history (8 frames). With only the
+         * last step 0, Mega Man 2's slow movers (Mega Man on a ladder during
+         * a screen scroll: 0,0,0,1 px; anything at 0.5 px a frame) took every
+         * 1 px step as a start at running speed: the whole step in one
+         * frame, a 15 Hz judder ("the ladder screen change stutters"). */
+        bool rest = fabs(m->x - m->d0) < 0.01;   /* picture caught up */
+        for (int i = 0; i < EASE_MAX; ++i) rest = rest && m->hist[i] == 0;
         if (!s_ease_on && rest && d != 0) {
             double sp = m->run > 0 ? m->run : (fabs(d) <= 2 ? WALK_SPEED : fabs(d));
             for (int i = 0; i < EASE_MAX; ++i) m->hist[i] = d > 0 ? sp : -sp;
@@ -379,6 +387,28 @@ static void ease_band(BandMotion *m, double d, bool jump)
     }
     double e = m->x - m->d0;                       /* how far the picture is behind the game */
     double v = s_ease_on ? avg : avg + EASE_GAIN * (e - avg);   /* Gentle/Softest: the moving average itself */
+    if (s_in_bands && (fabs(d) >= FAST_STEP || fabs(m->v) >= FAST_STEP - 0.5)) {
+        /* Fast scenery (Mega Man 2's screen scrolls: 4 px a frame, from rest
+         * to full speed and back in one frame). The 8 px limit leaves no room
+         * for the moving average (Gentle would trail 14 px): it crept, then
+         * the limit forced full speed at once - a kick at every scroll's
+         * start and stop. Instead: speed changes at most FAST_ACCEL px a
+         * frame, every frame: 1.33, 2.67, 4 (0.33, 0.67, 1 px a picture at
+         * 240), ending each frame 4 px behind; stopping, 2.67, 1.33, 0. */
+        if (d != 0) {
+            double dv = d - m->v;
+            v = m->v + (dv > FAST_ACCEL ? FAST_ACCEL : dv < -FAST_ACCEL ? -FAST_ACCEL : dv);
+        } else {
+            /* The game stopped: brake, at the speed from which slowing by
+             * FAST_ACCEL a frame covers exactly what is left (4 px behind:
+             * 2.67, 1.33, 0). Aiming at "what is left" re-accelerated to
+             * 4 px and stopped dead. */
+            double left = fabs(e), A = FAST_ACCEL;
+            double vb = (-A + sqrt(A * A + 8 * A * left)) / 2;
+            double vm = fabs(m->v) + A;
+            v = (e >= 0 ? 1 : -1) * (vb < vm ? vb : vm);
+        }
+    }
     if (e >= 0) v = v < 0 ? 0 : v > e ? e : v;    /* never past the game's position */
     else        v = v > 0 ? 0 : v < e ? e : v;
     /* Never more than 8 px behind, in EVERY picture: the next frame adds its
@@ -483,7 +513,9 @@ static bool s_hud_split_seen;
 static void bands_frame(void)
 {
     s_ease_on = s_ease;
+    s_in_bands = true;
     bands_frame_eased();
+    s_in_bands = false;
     s_ease_on = 0;
 }
 

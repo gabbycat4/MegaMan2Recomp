@@ -182,3 +182,20 @@ Fixes (src/mm2_extras.c), measured on the whole session (Gentle):
 Found, not fixed yet: the game drops sprites from OAM when it has more than 64 (energy
   bar rows missing for a frame in the dog room) -> game flicker the no-flicker draw
   can't fix. Leaves, birds/slowdown: to measure. Flashes, Steady blink: to build.
+
+Play test 2 (same day): room scrolls sideways, dog fire, ladder falls, eyes: fixed.
+Still: screen scroll WHILE ON A LADDER stutters/blurs (both directions; Gentle worse;
+Quick better going down, blurry going up). Measured on piece 12 (up) and 10 (down):
+ 4 SLOW MOVERS: Mega Man on a ladder during the scroll moves 0,0,0,1 px in the world
+   (on screen 4,4,4,3); NG1's "a start from rest jumps to running speed" fired on every
+   1 px step after three 0s -> whole step in one frame -> 15 Hz judder (1.00 vs 0.75 px
+   per picture). Rest now = no step in the whole 8-step history. Mega Man now 0.82-1.00
+   px per picture. Sprites frozen whole session 45,747 -> 22,969.
+ 5 FAST SCENERY (|step| >= 3, the 4 px screen scrolls): limited acceleration 4/3 px per
+   frame per frame (s_in_bands, FAST_STEP 3, FAST_ACCEL): starts 0.33/0.67/1.00 px per
+   picture, ends 4 px behind; when the game stops, braking at the speed that covers what
+   is left (1.00/0.67/0.33/0). Was: Gentle crept (0.03, 0.22) then a kick to 1.00 and a
+   dead stop; Quick 0.25..1.11 overshoot. The up-scroll starts with a 1 px step and ends
+   with a 3 px step plus the X 256->0 nametable switch (no jump: step_x picks 0).
+ Up-scrolls show 2 bands for a few frames (line 0 at X 0, the rest at X 256): the 217
+ two-band frames of Phase 5. The biggest band is the camera; fine.
