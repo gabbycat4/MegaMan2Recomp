@@ -193,6 +193,7 @@ static uint8_t  s_at[NES_W * NES_H];      /* sprite pixel: 1 in front of the bac
 static uint32_t s_spr[NES_W * NES_H];
 static uint32_t s_comp[NES_W * NES_H];
 static uint32_t s_big[NES_W * SCALE_MAX * NES_H * SCALE_MAX];
+static bool     s_big_drawn;   /* s_big holds a smoothed picture, not the cached native one */
 static int      s_slots[64], s_nslots;
 static long     s_prepared = -1;
 static bool     s_have_comp;
@@ -1676,6 +1677,7 @@ static const uint32_t *present(void *ctx, int *width, int *height)
     if (s_have_comp && ((s_present_rate > 60 && s_nband > 0) || shake_active())) {
         double t0 = s_perf ? now_ms() : 0;
         draw_smooth(s_big, ow, oh, k, c);
+        s_big_drawn = true;
         if (s_perf) { double d = now_ms() - t0; s_pf_draw += d; if (d > s_pf_draw_max) s_pf_draw_max = d; ++s_pf_pics; }
         ++s_pf_path[0];
         *width = ow;
@@ -1683,10 +1685,19 @@ static const uint32_t *present(void *ctx, int *width, int *height)
         return s_big;
     }
     ++s_pf_path[1];
-    for (int y = 0; y < oh; ++y) {
-        const uint32_t *row = src + (c.top + y / k) * NES_W + c.left;
-        uint32_t *out = s_big + (size_t)y * (size_t)ow;
-        for (int x = 0; x < ow; ++x) out[x] = row[x / k];
+    /* The NES's own picture changes once a frame: scale it once, then hand
+     * the same picture to the in-between presents (at 240 the scaling ran
+     * 4 times a frame and held the main thread). */
+    static long nat_frame = -1; static int nat_k, nat_ow, nat_oh; static const uint32_t *nat_src;
+    if (nat_frame != s_frame || nat_k != k || nat_ow != ow || nat_oh != oh || nat_src != src || s_big_drawn) {
+        int sw = NES_W - c.left - c.right;
+        for (int sy = 0; sy < oh / k; ++sy) {
+            const uint32_t *row = src + (c.top + sy) * NES_W + c.left;
+            uint32_t *out = s_big + (size_t)sy * k * (size_t)ow;
+            for (int x = 0; x < sw; ++x) { uint32_t v = row[x]; for (int j = 0; j < k; ++j) out[x * k + j] = v; }
+            for (int j = 1; j < k; ++j) memcpy(out + (size_t)j * ow, out, (size_t)ow * sizeof(uint32_t));
+        }
+        nat_frame = s_frame; nat_k = k; nat_ow = ow; nat_oh = oh; nat_src = src; s_big_drawn = false;
     }
     *width = ow;
     *height = oh;
@@ -1696,6 +1707,43 @@ static const uint32_t *present(void *ctx, int *width, int *height)
 /* The redrawn picture in the game's own order must equal the NES's picture
  * on every line with 8 sprites or fewer. Returns the mismatched pixels;
  * *lines gets the number of lines compared. */
+/* MM2_PERF_LOG: when the self-check fails, say where (a few pictures of
+ * both sides, a line per failure with what differs). */
+static void check_ppm(const char *name, const uint32_t *px)
+{
+    FILE *f = fopen(name, "wb"); if (!f) return;
+    fprintf(f, "P6\n%d %d\n255\n", NES_W, NES_H);
+    for (int i = 0; i < NES_W * NES_H; ++i) { uint8_t b[3] = { px[i] >> 16, px[i] >> 8, px[i] }; fwrite(b, 1, 3, f); }
+    fclose(f);
+}
+static void check_dump(int bad)
+{
+    static long last = -1000; static int dumps, lines_out;
+    if (lines_out >= 400 || s_frame - last < 30) return;
+    last = s_frame; ++lines_out;
+    int on_bd = 0, on_spr = 0, first = -1, rows[8] = { 0 };
+    for (int i = 0; i < NES_W * NES_H; ++i) {
+        if ((s_comp[i] & 0xFFFFFFu) == (s_native[i] & 0xFFFFFFu)) continue;
+        if (first < 0) first = i;
+        if (!s_bgop[i]) ++on_bd;
+        if (s_at[i]) ++on_spr;
+        ++rows[(i / NES_W) / 30];
+    }
+    fprintf(s_perf, "CHECK frame %ld bad %d backdrop %d sprite %d rows/30:", s_frame, bad, on_bd, on_spr);
+    for (int r = 0; r < 8; ++r) fprintf(s_perf, " %d", rows[r]);
+    fprintf(s_perf, " first (%d,%d) ours %06X nes %06X pal ", first % NES_W, first / NES_W,
+            first >= 0 ? s_comp[first] & 0xFFFFFFu : 0, first >= 0 ? s_native[first] & 0xFFFFFFu : 0);
+    for (int i = 0; i < 32; ++i) fprintf(s_perf, "%02x", cyc_render_palette(i) & 0x3F);
+    fprintf(s_perf, " mask %02x fl %d/%d/%d\n", cyc_render_line_mask(120), s_fl_white, s_fl_whole, s_flash);
+    if (dumps < 8) {
+        char n[64];
+        snprintf(n, sizeof n, "mm2check-%d-ours.ppm", dumps); check_ppm(n, s_comp);
+        snprintf(n, sizeof n, "mm2check-%d-nes.ppm", dumps); check_ppm(n, s_native);
+        ++dumps;
+    }
+    fflush(s_perf);
+}
+
 static int sprite_check(int *lines)
 {
     *lines = 0;
@@ -1717,6 +1765,7 @@ static int sprite_check(int *lines)
             bad += (s_comp[py * NES_W + x] & 0xFFFFFFu) != (s_native[py * NES_W + x] & 0xFFFFFFu);
     }
     s_prepared = -1;   /* s_comp now holds the check's picture */
+    if (s_perf && bad > 300) check_dump(bad);
     return bad;
 }
 

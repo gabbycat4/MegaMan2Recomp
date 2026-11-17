@@ -340,3 +340,31 @@ Play test 10: Air Man still 90-100 FPS after harvesting (replay of the pacing se
  Whole-palette flash frames show the last normal background (camera-aligned) + the glow.
  Simulated (tools/measure/flashsim.py): A 19/23, B 24, C 24 whole, dog room 0.
  LESSON: a feature that changes the picture must never feed the self-check.
+
+Play test 11 (2026-11-17 morning; perf3/perf4.log, pacing_select.log, pacing_select2.log):
+ AIR MAN FIXED: perf3 shows 240 smooth pictures/s, self-check 0 failures (the s_checking /
+   scene-vs-flash fixes of play test 10 worked). User: "Air man stage was 240".
+ present() native fallback: scaled the same NES picture up to 4x a frame with a per-pixel
+   x/k loop -> now scaled once per frame (row expand + memcpy), cached unless draw_smooth
+   wrote s_big in between (s_big_drawn). MM2_PERF_LOG also writes "CHECK ..." lines and up
+   to 8 mm2check-N-ours/nes.ppm pairs when the self-check fails (none in perf3/perf4).
+ STAGE SELECT still ~150 pictures/s on some launches ("first time fine, second time off").
+   Our code is cheap there (draw 0.6 ms, prepare 0.45 ms, all smooth). The ENGINE pacing:
+   pure emulation is a steady 9 ms/frame (stage select AND Air Man), but in bad stretches
+   frames take 14 or 24 ms of emulation (N14/y9 or N24/N9/N9/y9 rhythms in the pacing log;
+   "N" = no in-between pictures after that frame). Same screen, same work -> likely the
+   emulation thread being preempted on its pinned CPU (cyc_affinity.c: emu thread pinned to
+   ONE cpu, cannot migrate when MangoHud/compositor/audio land there).
+ Engine change (committed LOCALLY in ~/Projects/nesrecomp as 1c85343, push FAILED - not on
+   origin yet; the game's submodule is still 826fbbf): ib_present skips a leftover in-between
+   picture once the next frame's emulation is done ("[n dropped]" in the pacing log).
+   Not yet tested (the pacing_select2 run was built without it).
+ NEXT (resume here):
+   1. cd nesrecomp; git fetch ~/Projects/nesrecomp dd2-240hz; git checkout FETCH_HEAD; rebuild.
+   2. Two runs: CYC_PACING_LOG=pace_pin.log, and CYC_PIN=0 CYC_PACING_LOG=pace_nopin.log;
+      stage select ~10 s twice in each. Compare pure-emu spikes (awk over emu+ib after "N"
+      lines) and "dropped" counts. If CYC_PIN=0 is steady: change the pinning (e.g. pin the
+      emu thread to a core's both twins or a 2-cpu set, or off by default) - engine commit.
+   3. Fix the push (user to run git push in ~/Projects/nesrecomp and report the message),
+      then pin the submodule in the game (git add nesrecomp).
+   4. Waterfall "Calm"/"Still" option (user: "it's the harsh white"), then Phase 7-9.
