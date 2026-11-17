@@ -561,6 +561,13 @@ static void bands_frame_eased(void)
     for (int y = 0; y < NES_H; ++y) {
         bool on = cyc_render_line_mask(y) & 0x08;
         bool real = y == 0 || (on ? !continues(y) : (cyc_render_line_mask(y - 1) & 0x08) != 0);
+        /* A split on a line under the edge crop is never seen. Mega Man 2's
+         * up-scrolls: on some frames line 0 alone keeps the old nametable
+         * (X 0, Y 223 above X 256, Y 224); the camera's band then started at
+         * line 1, counted as a NEW band and its smoothing restarted - a 5 px
+         * snap, a frame standing still and a new ramp, mid-scroll (and again
+         * when the 30-frame hold let the split go): the up-only stutter. */
+        if (y > 0 && (y < s_crop.top || y > NES_H - 1 - s_crop.bottom)) real = false;
         if (real) split_age[y] = 0;
         else if (split_age[y] < 255) ++split_age[y];
         /* Ninja Gaiden's HUD always ends at line 56 (sprite 0 hit). At rest

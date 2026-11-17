@@ -17,7 +17,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <ctype.h>
 static uint8_t H_oam[256]; static int H_x, H_y;
+static int H_lx[240], H_ly[240];   /* per line, from the scroll log's bands */
 #include "cyc_host_extras.h"
 #include "cyc_core.h"
 #include "cyc_render.h"
@@ -26,8 +28,8 @@ uint8_t cyc_render_line_mask(int y){(void)y;return 0x1e;}
 bool cyc_render_line_sprite16(int y){(void)y;return false;}
 uint16_t cyc_render_line_sprite_table(int y){(void)y;return 0;}
 uint16_t cyc_render_line_bg_table(int y){(void)y;return 0x1000;}
-int cyc_render_line_scroll_x(int y){(void)y;return H_x;}
-int cyc_render_line_scroll_y(int y){return (H_y+y)%480;}
+int cyc_render_line_scroll_x(int y){return H_lx[y<0?0:y>239?239:y];}
+int cyc_render_line_scroll_y(int y){return H_ly[y<0?0:y>239?239:y];}
 uint8_t cyc_render_chr(uint16_t a){(void)a;return 0xFF;}
 uint32_t cyc_render_color(int i){return (uint32_t)i;}
 uint8_t cyc_render_palette(int e){(void)e;return 0;}
@@ -68,7 +70,12 @@ int main(int argc,char**argv){
       char b0[64]=""; int x,y;
       if(sscanf(ls,"%ld %*d %*d %*d %63s",&sf,b0)>=2){
         on = sscanf(b0,"0:%d,%d",&x,&y)==2;
-        if(on){H_x=x;H_y=y;}
+        if(on){H_x=x;H_y=y;
+          /* every band "line:x,y" of the line: each continues down its picture */
+          int starts[64],bx[64],by[64],nb=0; char *q=strstr(ls,"0:");
+          while(q && nb<64){ int l,xx,yy,nn=0; if(sscanf(q,"%d:%d,%d%n",&l,&xx,&yy,&nn)!=3) break; starts[nb]=l;bx[nb]=xx;by[nb]=yy;nb++; q+=nn; while(*q==' ')q++; if(!isdigit((unsigned char)*q)) break; }
+          for(int k2=0;k2<nb;k2++){ int e=k2+1<nb?starts[k2+1]:240; for(int l=starts[k2];l<e&&l<240;l++){ H_lx[l]=bx[k2]; int yy=by[k2]+(l-starts[k2]); H_ly[l]= yy%240 + (by[k2]>=240?240:0); } }
+        }
       }
     }
     if(!on){ smooth_reset(); phave=false; memset(lhave,0,sizeof lhave); continue; }

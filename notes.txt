@@ -217,3 +217,17 @@ user: "the grass shows all garbled going up" (like DD2's edges).
    9.6 ms. One cluster, frames 783-813: emulation alternating 9 / 15-18 ms, draw+hold
    2-3 -> 4.4 ms, every other frame without in-between pictures (30 Hz for 0.5 s).
    Cause unknown (a scroll? the OS?): watch for it.
+
+Play test 4 (user video, phone 30 fps): edge fix "maybe a bit better", up still stutters.
+ Offline render (tools/measure/render.py: the NES's frames of piece 12 + the harness's
+ offsets + draw_smooth's row logic): hidden lines on screen 243 of 260 pictures (old) ->
+ 0 (new). The game's 98 vertical scrolls are perfectly even (4 px x 60 frames).
+ 7 SPLIT UNDER THE CROP: on some up-scroll frames (388, 428 of piece 12) line 0 alone
+   keeps the old nametable (X 0 Y 223 above X 256 Y 224). The camera band then started
+   at line 1 -> a NEW band -> smoothing restarted: a 5 px snap, a frame standing still,
+   a new ramp - mid-scroll, up only (and again when the 30-frame split hold expired).
+   The harness gave every line the same scroll, so it couldn't see this: it now reads
+   every band of the scroll log (per-line X/Y). Fix: a split on a line under the edge
+   crop (y < crop top or > 239 - crop bottom) is not a split. Up-scroll now exactly
+   1.00 px every picture between the ramp (0.03/0.36/0.86) and the brake (0.75..0).
+ LESSON: the harness must model the per-line scroll, not only the first band.
