@@ -323,3 +323,20 @@ Play test 9 (Bubble Man, Air Man; replay 055924, pacing_air.log of session 06034
    camera) fades into the new colours over the gap between changes (5 frames).
    fade_background(): integer blend into s_bgmix, 0.13 ms a picture worst case.
    Untested in a window.
+
+Play test 10: Air Man still 90-100 FPS after harvesting (replay of the pacing session:
+ 0 new addresses, 0 interpreted -> NOT the interpreter; earlier guess wrong).
+ MM2_PERF_LOG (new, env): our draw 0.6 ms/picture, prepare 0.4 ms - cheap; but in Air
+ Man's stage draw_smooth ran 0 times: prepare stopped at the SELF-CHECK every frame
+ (~40,000 px mismatched), showing the NES picture (no smoothing -> 60 Hz motion, blurry
+ clouds; alternate frames 22 ms). Cause: FLASH SOFTENING: (1) Air Man's sky backdrop
+ $21 (light) after the black boss intro = "one endless flash", the glow recoloured the
+ sky; (2) sprite_check compared the softened picture with the NES's own -> mismatch
+ whenever softening is active (also 30 frames after every real flash).
+ Fixes: sprite_check composes with s_checking (no softening); a flash frame changes the
+ backdrop only, or is a WHOLE-PALETTE flash (all colours change at once to a palette of
+ >= 14/16 grey/white entries: the stage-select flash, 20 30 10 20 ...); a new scene
+ (colours change to real colours) is never a flash; FLASH_MAX_RUN 12 as a safety net.
+ Whole-palette flash frames show the last normal background (camera-aligned) + the glow.
+ Simulated (tools/measure/flashsim.py): A 19/23, B 24, C 24 whole, dog room 0.
+ LESSON: a feature that changes the picture must never feed the self-check.

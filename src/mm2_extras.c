@@ -90,6 +90,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 
 enum {
     NES_W = 256,
@@ -171,7 +172,6 @@ static uint8_t  s_bgoph[BG_HIST][NES_W * NES_H];
 static long     s_bgh_x[BG_HIST], s_bgh_y[BG_HIST], s_bgh_gen[BG_HIST];
 static bool     s_bgh_ok[BG_HIST];
 static long     s_bg_x, s_bg_y, s_bg_gen; static bool s_bg_ok;   /* s_bg's camera */
-static long     s_cum_x, s_cum_y, s_cum_gen;                     /* the camera band's position */
 static long     s_bgh_frame = -1;
 /* ---- colour cycling crossfade (ColourFade) ----
  * Bubble Man's waterfalls flow by palette cycling: the water's colours step
@@ -287,6 +287,25 @@ static bool    s_fl_white;                 /* this frame's backdrop is a flash *
 static int     s_fl_age = 99;              /* frames since the last flash frame */
 static double  s_fl_glow;                  /* Steady glow: current strength, 0-1 */
 static long    s_fl_frame = -1;
+static int     s_fl_run;                   /* consecutive flash frames */
+static bool    s_checking;                 /* sprite_check's compose: the NES's own colours */
+/* A "flash" longer than this is the scene's own colour: Air Man's sky
+ * (light blue, $21) after the black boss intro was taken for one endless
+ * flash - the glow recoloured the sky, the self-check failed every frame
+ * and smoothing was off for the whole stage (126 FPS, blurry clouds). The
+ * longest real flash is 8 frames (the castle map). */
+enum { FLASH_MAX_RUN = 12 };
+/* The stage-select flash swaps the WHOLE palette for a grey/white one for 4
+ * frames (20 30 10 20 ...); a new scene changes all colours too, but to real
+ * colours. Whole-palette flash frames are replaced by the last normal
+ * background (lined up with the camera). */
+static bool     s_fl_whole;
+static uint32_t s_fl_norm_bg[NES_W * NES_H];
+static uint8_t  s_fl_norm_op[NES_W * NES_H];
+static long     s_fl_norm_x, s_fl_norm_y, s_fl_norm_gen;
+static bool     s_fl_norm_ok;
+static long     s_cum_x, s_cum_y, s_cum_gen;                     /* the camera band's position */
+static bool fl_grey(uint8_t v) { v &= 0x3F; return (v & 0x0F) == 0 || (v & 0x0F) >= 0x0D; }
 static bool fl_dark(uint8_t v) { return v < 0x10 || (v & 0x0F) >= 0x0D; }
 static bool fl_light(uint8_t v) { return v >= 0x20 && (v & 0x0F) < 0x0D; }
 static uint32_t mix_argb(uint32_t a, uint32_t b, double t)
@@ -301,10 +320,25 @@ static uint32_t mix_argb(uint32_t a, uint32_t b, double t)
 /* Once a frame, then recolour s_bg's backdrop pixels (s_bgop 0). */
 static void flash_frame_soften(void)
 {
+    if (s_checking) return;                       /* the self-check compares with the NES's own picture */
     uint8_t bd = cyc_render_palette(0) & 0x3F;
     if (s_fl_frame != s_frame) {
         s_fl_frame = s_frame;
-        s_fl_white = bd != s_fl_base && fl_light(bd) && fl_dark(s_fl_base);
+        /* A flash changes the backdrop only; a new scene (a stage coming
+         * in after a black screen) changes its other colours too. */
+        static uint8_t others[32]; static bool have_others;
+        uint8_t now_others[32];
+        for (int i = 0; i < 32; ++i) now_others[i] = (i & 3) ? cyc_render_palette(i) & 0x3F : 0;
+        bool scene = have_others && memcmp(now_others, others, sizeof(others)) != 0;
+        memcpy(others, now_others, sizeof(others));
+        have_others = true;
+        int grey = 0;
+        for (int i = 0; i < 16; ++i) grey += fl_grey(now_others[i]) || !(i & 3);
+        bool whole = scene && grey >= 14;                 /* almost every background colour grey/white */
+        s_fl_white = (!scene || whole) && bd != s_fl_base && fl_light(bd) && fl_dark(s_fl_base);
+        s_fl_whole = s_fl_white && (whole || (s_fl_whole && !scene));
+        s_fl_run = s_fl_white ? s_fl_run + 1 : 0;
+        if (s_fl_run > FLASH_MAX_RUN) { s_fl_white = false; s_fl_run = 0; s_fl_age = 99; s_fl_glow = 0; }
         if (!s_fl_white) s_fl_base = bd;
         s_fl_age = s_fl_white ? 0 : s_fl_age < 99 ? s_fl_age + 1 : 99;
         double target = s_fl_age <= FLASH_HOLD ? FLASH_GLOW_PCT / 100.0 : 0;
@@ -312,8 +346,23 @@ static void flash_frame_soften(void)
         if (target > s_fl_glow) s_fl_glow = s_fl_glow + rise > target ? target : s_fl_glow + rise;   /* in over 3 frames */
         else s_fl_glow = s_fl_glow - fall < target ? target : s_fl_glow - fall;                     /* out over 8 */
     }
+    if (!s_fl_white) {                                /* remember the last normal background */
+        memcpy(s_fl_norm_bg, s_bg, sizeof(s_fl_norm_bg));
+        memcpy(s_fl_norm_op, s_bgop, sizeof(s_fl_norm_op));
+        s_fl_norm_x = s_cum_x; s_fl_norm_y = s_cum_y; s_fl_norm_gen = s_cum_gen; s_fl_norm_ok = true;
+    }
     uint32_t base = cyc_render_color_value(s_fl_base), white = cyc_render_color_value(0x30), col;
     if (s_flash == FLASH_GAME) return;
+    if (s_fl_white && s_fl_whole && s_fl_norm_ok && s_fl_norm_gen == s_cum_gen &&
+        s_fl_norm_x == s_cum_x && s_fl_norm_y == s_cum_y) {
+        if (s_flash == FLASH_SOFT) {
+            for (int i = 0; i < NES_W * NES_H; ++i) s_bg[i] = mix_argb(s_fl_norm_bg[i], s_bg[i], FLASH_SOFT_PCT / 100.0);
+        } else {
+            memcpy(s_bg, s_fl_norm_bg, sizeof(s_fl_norm_bg));
+            memcpy(s_bgop, s_fl_norm_op, sizeof(s_fl_norm_op));
+        }
+        if (s_flash != FLASH_STEADY) return;
+    }
     if (s_flash == FLASH_STEADY) {
         if (s_fl_glow <= 0 && !s_fl_white) return;
         col = mix_argb(base, white, s_fl_glow);
@@ -1368,9 +1417,35 @@ static const uint32_t *fade_background(void)
     return s_bgmix;
 }
 
+/* MM2_PERF_LOG=FILE: once a second, how long our drawing and frame-end work
+ * take (averages and worst), rows drawn and sprite pixels written. */
+static FILE  *s_perf; static bool s_perf_tried;
+static double s_pf_draw, s_pf_draw_max, s_pf_prep, s_pf_prep_max, s_pf_fade;
+static long   s_pf_pics, s_pf_frames, s_pf_rows, s_pf_spx, s_pf_slots;
+static long   s_pf_why[6], s_pf_path[3], s_pf_bands, s_pf_bad;   /* prepare: 0 ok 1 grab 2 cinema 3 self-check 4 compose 5 no smooth; present: smooth/native/NULL */
+static double now_ms(void) { struct timespec ts; timespec_get(&ts, TIME_UTC); return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6; }
+static void perf_flush(void)
+{
+    if (!s_perf_tried) { const char *e = getenv("MM2_PERF_LOG"); s_perf_tried = true; if (e && *e) s_perf = fopen(e, "w"); }
+    if (!s_perf || s_pf_frames < 60) return;
+    fprintf(s_perf, "frame %ld: pictures %ld | draw avg %.2f max %.2f ms (fade %.2f) | prepare avg %.2f max %.2f ms | rows/pic %ld sprite px/pic %ld slots/pic %ld"
+            " | prepare ok %ld grab %ld cinema %ld selfcheck %ld compose %ld nosmooth %ld | present smooth %ld native %ld null %ld | bands avg %.1f checkpx %ld nband %d rate %d\n",
+            s_frame, s_pf_pics, s_pf_pics ? s_pf_draw / s_pf_pics : 0, s_pf_draw_max, s_pf_pics ? s_pf_fade / s_pf_pics : 0,
+            s_pf_prep / s_pf_frames, s_pf_prep_max, s_pf_pics ? s_pf_rows / s_pf_pics : 0, s_pf_pics ? s_pf_spx / s_pf_pics : 0, s_pf_pics ? s_pf_slots / s_pf_pics : 0,
+            s_pf_why[0], s_pf_why[1], s_pf_why[2], s_pf_why[3], s_pf_why[4], s_pf_why[5], s_pf_path[0], s_pf_path[1], s_pf_path[2],
+            (double)s_pf_bands / s_pf_frames, s_pf_bad, s_nband, s_present_rate);
+    memset(s_pf_why, 0, sizeof(s_pf_why)); memset(s_pf_path, 0, sizeof(s_pf_path)); s_pf_bands = s_pf_bad = 0;
+    fflush(s_perf);
+    s_pf_draw = s_pf_draw_max = s_pf_prep = s_pf_prep_max = s_pf_fade = 0;
+    s_pf_pics = s_pf_frames = s_pf_rows = s_pf_spx = s_pf_slots = 0;
+}
+
 static void draw_smooth(uint32_t *out, int ow, int oh, int k, Crop c)
 {
+    double t_fade = s_perf ? now_ms() : 0;
     const uint32_t *bgnow = fade_background();
+    if (s_perf) s_pf_fade += now_ms() - t_fade;
+    s_pf_slots += s_nslots;
     int prev_src = -1, prev_ko = 0;
     for (int y = 0; y < oh; ++y) {
         uint32_t *o = out + (size_t)y * (size_t)ow;
@@ -1411,6 +1486,7 @@ static void draw_smooth(uint32_t *out, int ow, int oh, int k, Crop c)
         }
         prev_src = yn + srcid * 1000;
         prev_ko = ko;
+        ++s_pf_rows;
         const uint32_t *bg = bgsrc + yn * NES_W;
         const uint8_t *op = opsrc + yn * NES_W;
         int g = c.left * k - ko;
@@ -1455,6 +1531,7 @@ static void draw_smooth(uint32_t *out, int ow, int oh, int k, Crop c)
                         size_t at = (size_t)yy * (size_t)ow + (size_t)xx;
                         if (s_taken[at]) continue;
                         s_taken[at] = 1;
+                        ++s_pf_spx;
                         if ((attr & 0x20) && s_big_op[at]) continue;
                         out[at] = colour;
                     }
@@ -1521,7 +1598,15 @@ static int s_midchr_hold;   /* frames left showing the NES's own picture (mid-fr
 
 static int sprite_check(int *lines);
 
+static void prepare_work(void);
 static void prepare(void)
+{
+    perf_flush();
+    double t0 = s_perf ? now_ms() : 0;
+    prepare_work();
+    if (s_perf) { double d = now_ms() - t0; s_pf_prep += d; if (d > s_pf_prep_max) s_pf_prep_max = d; ++s_pf_frames; }
+}
+static void prepare_work(void)
 {
     s_prepared = s_frame;
     s_have_comp = false;
@@ -1537,8 +1622,8 @@ static void prepare(void)
         s_bgh_x[0] = s_bg_x; s_bgh_y[0] = s_bg_y; s_bgh_gen[0] = s_bg_gen; s_bgh_ok[0] = s_bg_ok;
         s_bg_ok = false;
     }
-    if (!grab_native()) return;
-    if (count_bands() >= CINEMA_BANDS) return;           /* cinema: as the NES drew it */
+    if (!grab_native()) { ++s_pf_why[1]; return; }
+    { int nb = count_bands(); s_pf_bands += nb; if (nb >= CINEMA_BANDS) { ++s_pf_why[2]; return; } }   /* cinema: as the NES drew it */
     bool smooth = (s_present_rate > 60 && s_nband > 0) || shake_active();
     /* Ninja Gaiden's cinema scenes are letterboxed (few bands) but switch the
      * sprites' CHR bank mid-frame (picture sprites, then the text's font): a
@@ -1549,11 +1634,12 @@ static void prepare(void)
     if (s_unlimit || smooth) {
         int lines, bad = sprite_check(&lines);
         s_prepared = s_frame;   /* sprite_check marks s_comp as stale; this frame is still being prepared */
-        if (bad > 0) s_midchr_hold = MIDCHR_HOLD;
+        if (bad > 0) { s_midchr_hold = MIDCHR_HOLD; s_pf_bad += bad; }
         else if (s_midchr_hold > 0) --s_midchr_hold;
-        if (s_midchr_hold > 0) return;
+        if (s_midchr_hold > 0) { ++s_pf_why[3]; return; }
     }
     if (s_unlimit || smooth) s_have_comp = compose(s_unlimit ? s_order : 0);
+    s_pf_why[!s_have_comp ? 4 : !smooth ? 5 : 0]++;
     if (s_have_comp) { s_bg_x = s_cum_x; s_bg_y = s_cum_y; s_bg_gen = s_cum_gen; s_bg_ok = true; }
     if (s_have_comp && s_fade_frame != s_frame) {          /* once a frame: did the background's colours change? */
         s_fade_frame = s_frame;
@@ -1581,18 +1667,22 @@ static const uint32_t *present(void *ctx, int *width, int *height)
     (void)ctx;
     if (s_plain) return NULL;
     if (s_prepared != s_frame) prepare();
-    if (s_prepared != s_frame) return NULL;
+    if (s_prepared != s_frame) { ++s_pf_path[2]; return NULL; }
     const uint32_t *src = s_have_comp ? s_comp : s_native;
     int k = s_scale;
     Crop c = s_crop;
     int ow = (NES_W - c.left - c.right) * k, oh = (NES_H - c.top - c.bottom) * k;
     if (ow <= 0 || oh <= 0) return NULL;
     if (s_have_comp && ((s_present_rate > 60 && s_nband > 0) || shake_active())) {
+        double t0 = s_perf ? now_ms() : 0;
         draw_smooth(s_big, ow, oh, k, c);
+        if (s_perf) { double d = now_ms() - t0; s_pf_draw += d; if (d > s_pf_draw_max) s_pf_draw_max = d; ++s_pf_pics; }
+        ++s_pf_path[0];
         *width = ow;
         *height = oh;
         return s_big;
     }
+    ++s_pf_path[1];
     for (int y = 0; y < oh; ++y) {
         const uint32_t *row = src + (c.top + y / k) * NES_W + c.left;
         uint32_t *out = s_big + (size_t)y * (size_t)ow;
@@ -1609,7 +1699,10 @@ static const uint32_t *present(void *ctx, int *width, int *height)
 static int sprite_check(int *lines)
 {
     *lines = 0;
-    if (!grab_native() || !compose(0)) return -1;
+    s_checking = true;
+    bool ok = grab_native() && compose(0);
+    s_checking = false;
+    if (!ok) return -1;
     const uint8_t *oam = cyc_render_oam();
     int bad = 0;
     for (int py = 0; py < NES_H; ++py) {
