@@ -146,3 +146,39 @@ Step 1 (from the measurements, src/mm2_extras.c):
   energy_bar(): tiles $87-$8B, X 16/24/40, OAM Y 24-72 step 8 -> never glided, never grouped.
   Kept from NG1: no flicker + stable order, crop 8, glide, second core, Steady shots off.
 Next: flash softening for the backdrop flashes (A-D), Steady blink, adapt glide_harness.c.
+
+Play test 1 (2026-11-17, Wood Man's stage + boss, 240 Hz, session 035239, replay 040831,
+Gentle in pieces 1-14 and 25+, Quick 15-24). User saw: ladder screen-drop and sideways
+room scroll "motion blur" (Quick better, still off); Mega Man blurry dropping off a
+ladder; the dog's fire blurry; Mega Man's eyes going up and down (birds area, slowdown,
+energy refill); Wood Man's leaves a bit off. Walking "next level".
+tools/mm2_harness.c (new; NG1's harness was HUD/lantern-specific): runs mm2_extras.c on
+  a piece's logs, dumps every 240 Hz picture (P scenery, S sprites) or, with GH_SUM=1,
+  counts frozen / backwards / jumping pictures for scenery and sprites (sprites followed
+  by nearest same-tile predecessor, judged in the world, frame boundary included).
+  tools/measure/eyes.py (face vs body), fire.py (fireballs by path), sumall.sh.
+Fixes (src/mm2_extras.c), measured on the whole session (Gentle):
+ 1 CAP BUG (all games since DD2?): "never more than 8 px behind" was checked at the
+   END of the frame; the next frame adds its step first, so a 4 px/frame scroll started
+   each frame 12 behind, every picture was clamped to 8: nothing moved between frames,
+   then a 4 px jump (60 Hz on a 240 Hz screen = the blur). Now the frame may end at most
+   8 - |step| behind. Ladder drop: 4 pictures still + 4 px jump -> 1.00 px every picture.
+   Scenery frozen pictures 4,905 -> 177 (Gentle), sprites frozen 81,590 -> 47,741.
+   -> BACK-PORT to DD2/BOS/NG2/Contra/NG1 (any step > 0 trailing near 8 px).
+ 2 FACE: Mega Man's face is tile $00 palette 1 over a palette-0 body ($00-$4F); the
+   same-palette grouping rule made it a character of its own -> eased apart from the
+   body on pose changes ("eyes up and down"). mm_face()/mm_body(): the face joins the
+   touching body and is never a particle. Face off its spot: 11,781 -> 153 pictures.
+ 3 FIRE: the dog breathes a new fireball every 3 frames (2x2 sprites, all $DB/$DC, on an
+   arc, tiles switch at different times). The new ball was matched to the one that just
+   left (+7,-7), the chain's spread became 11 px > 4, one shared step for all balls ->
+   each ball slid off its arc and snapped back every frame (sawtooth). drop_outliers()
+   (steps far from the median = wrong matches, count as new), the chain rule follows a
+   piece that changed tile by position, follow-by-position with no agreeing step but
+   close steps glides each piece on its own. Fireball pictures backwards 25.6% -> 6.1%,
+   jumps 16.9% -> 3.7%.
+ Whole session after 1-3: sprites frozen 45,747 back 32,745 jumping 11,172 (of 1.2 M;
+   was 81,590 / 56,812 / 36,627).
+Found, not fixed yet: the game drops sprites from OAM when it has more than 64 (energy
+  bar rows missing for a frame in the dog room) -> game flicker the no-flicker draw
+  can't fix. Leaves, birds/slowdown: to measure. Flashes, Steady blink: to build.

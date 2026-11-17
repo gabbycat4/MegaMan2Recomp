@@ -381,8 +381,17 @@ static void ease_band(BandMotion *m, double d, bool jump)
     double v = s_ease_on ? avg : avg + EASE_GAIN * (e - avg);   /* Gentle/Softest: the moving average itself */
     if (e >= 0) v = v < 0 ? 0 : v > e ? e : v;    /* never past the game's position */
     else        v = v > 0 ? 0 : v < e ? e : v;
-    if (e - v > SMOOTH_MAX_STEP) v = e - SMOOTH_MAX_STEP;   /* never more than 8 px behind */
-    if (e - v < -SMOOTH_MAX_STEP) v = e + SMOOTH_MAX_STEP;
+    /* Never more than 8 px behind, in EVERY picture: the next frame adds its
+     * step before its first picture, so this frame may end at most
+     * 8 - |step| behind. (It was 8 at the end of the frame: Mega Man 2's
+     * 4 px screen scrolls then started each frame 12 behind, every picture
+     * was clamped to 8, nothing moved between frames and the scenery jumped
+     * 4 px 60 times a second - the "motion blur" on ladders and room scrolls,
+     * worse with Gentle, which wants to trail 14 px.) */
+    double cap = SMOOTH_MAX_STEP - fabs(d);
+    if (cap < 0) cap = 0;
+    if (e - v > cap) v = e - cap;
+    if (e - v < -cap) v = e + cap;
     m->v = v;
 }
 
@@ -658,6 +667,15 @@ static bool energy_bar(const uint8_t *o)
            o[0] >= 24 && o[0] <= 72 && (o[0] & 7) == 0;
 }
 static int gl_find(int *parent, int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
+/* Mega Man's face is its own small sprite (tile $00, palette 1, skin) laid
+ * over his head; his body is palette 0, tiles $00-$4F (measured: $00-$2F in
+ * palette 0 are always beside the face; $30-$4F also hold his ladder pose,
+ * and weapons that fly away from him). With the same-palette rule below the
+ * face was a character of its own: when his body changed pose the two were
+ * eased apart and the face slid up to 2 px on his head and back ("his eyes
+ * go up and down", notes.txt Phase 6). The face joins the touching body. */
+static bool mm_face(const uint8_t *o) { return o[1] == 0x00 && (o[2] & 3) == 1; }
+static bool mm_body(const uint8_t *o) { return o[1] < 0x50 && (o[2] & 3) == 0; }
 /* Two pieces of one character: touching, in the same palette. Ryu
  * (purple), his shadow clones (orange) and a lantern (red) can overlap but
  * are never one character. Measured: a sprite keeps its palette from frame
@@ -665,13 +683,38 @@ static int gl_find(int *parent, int i) { while (parent[i] != i) i = parent[i] = 
  * sunset stage). */
 static bool touching(const uint8_t *a, const uint8_t *b, int h)
 {
-    return ((a[2] ^ b[2]) & 3) == 0 && abs((int)a[3] - (int)b[3]) <= 8 && abs((int)a[0] - (int)b[0]) <= h;
+    bool same = ((a[2] ^ b[2]) & 3) == 0 || (mm_face(a) && mm_body(b)) || (mm_face(b) && mm_body(a));
+    return same && abs((int)a[3] - (int)b[3]) <= 8 && abs((int)a[0] - (int)b[0]) <= h;
 }
 
 /* How far apart the found pieces' steps of character r are (the larger of
  * the X and Y ranges, px). */
 enum { GL_CHAIN_SPREAD = 4 };
 static int gl_find(int *parent, int i);
+static int cmp_int(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
+/* Found pieces whose step is far from the character's median step (more
+ * than GL_CHAIN_SPREAD in X or Y) were matched to the wrong sprite: they
+ * count as just appeared. Mega Man 2's dog breathes a new fireball every 3
+ * frames at its mouth, with the same tiles as the ball that just left; the
+ * new one was matched to that one, 7 px away (a step of +7,-7). That single
+ * wrong step put the chain's spread at 11 px, so one shared step was used
+ * for all the balls and each was pulled off its arc and snapped back every
+ * frame (notes.txt Phase 6). Needs 3 found pieces; at most a third dropped. */
+static void drop_outliers(int *parent, int r, int nv, bool *has, const int *mx, const int *my)
+{
+    int xs[64], ys[64], n = 0;
+    for (int i = 0; i < nv; ++i)
+        if (gl_find(parent, i) == r && has[i]) { xs[n] = mx[i]; ys[n] = my[i]; ++n; }
+    if (n < 3) return;
+    qsort(xs, n, sizeof(int), cmp_int);
+    qsort(ys, n, sizeof(int), cmp_int);
+    int medx = xs[n / 2], medy = ys[n / 2], bad = 0;
+    for (int i = 0; i < nv; ++i)
+        if (gl_find(parent, i) == r && has[i] && (abs(mx[i] - medx) > GL_CHAIN_SPREAD || abs(my[i] - medy) > GL_CHAIN_SPREAD)) ++bad;
+    if (!bad || bad * 3 > n) return;
+    for (int i = 0; i < nv; ++i)
+        if (gl_find(parent, i) == r && has[i] && (abs(mx[i] - medx) > GL_CHAIN_SPREAD || abs(my[i] - medy) > GL_CHAIN_SPREAD)) has[i] = false;
+}
 static int chain_spread(int *parent, int r, int nv, const bool *has, const int *mx, const int *my)
 {
     int x0 = 1 << 20, x1 = -(1 << 20), y0 = 1 << 20, y1 = -(1 << 20);
@@ -753,7 +796,7 @@ static void glide_frame(bool on, int dx, int dy)
                 uint16_t pat = sprite_pattern(o, tall, table, r);
                 for (unsigned bits = cyc_render_chr((uint16_t)(pat + (r & 7))) | cyc_render_chr((uint16_t)(pat + (r & 7) + 8)); bits; bits &= bits - 1) ++px;   /* portable popcount (MSVC) */
             }
-            solid[i] = px >= GL_MIN_PIXELS;
+            solid[i] = px >= GL_MIN_PIXELS || mm_face(o);   /* the face is never a particle */
             s_solid[i] = solid[i];
             s_from[i] = from[i];
         }
@@ -775,6 +818,7 @@ static void glide_frame(bool on, int dx, int dy)
                     parent[gl_find(parent, i)] = gl_find(parent, j);
         for (int r = 0; r < nv; ++r) {
             if (gl_find(parent, r) != r) continue;
+            drop_outliers(parent, r, nv, has, mx, my);
             int m = 0, top = -1, topn = 0, pieces = 0;
             for (int i = 0; i < nv; ++i) pieces += gl_find(parent, i) == r;
             for (int i = 0; i < nv; ++i) {
@@ -821,7 +865,37 @@ static void glide_frame(bool on, int dx, int dy)
                  * each arm segment wobbles back 1,1,1 then on 3-4 px, the
                  * segments out of step; one shared motion fitted none of
                  * them, so they were drawn as the game put them, snapping
-                 * every frame). Each found piece glides on its own motion. */
+                 * every frame). Each found piece glides on its own motion.
+                 * A piece that changed its tile (a fireball's flame
+                 * $DB/$DC) takes its nearest piece of last frame, same
+                 * palette, if that step is close to the others' (else it
+                 * stood still for a frame and jumped 4 px). */
+                int lox = 99, hix = -99, loy = 99, hiy = -99;
+                for (int i = 0; i < nv; ++i) {
+                    if (gl_find(parent, i) != r || !has[i]) continue;
+                    if (mx[i] < lox) lox = mx[i];
+                    if (mx[i] > hix) hix = mx[i];
+                    if (my[i] < loy) loy = my[i];
+                    if (my[i] > hiy) hiy = my[i];
+                }
+                for (int i = 0; i < nv; ++i) {
+                    if (gl_find(parent, i) != r || has[i]) continue;
+                    const uint8_t *o = oam + vis[i] * 4;
+                    int bd = 1 << 30, bj = -1;
+                    for (int j = 0; j < s_gl_prev_n; ++j) {
+                        const GlSprite *pv = &s_gl_prev[j];
+                        if (used[j] || pv->age || ((pv->attr ^ o[2]) & 3)) continue;
+                        int ex = o[3] - pv->x + dx, ey = o[0] - pv->y + dy;
+                        if (ex < lox - 1 || ex > hix + 1 || ey < loy - 1 || ey > hiy + 1) continue;
+                        int d = abs(ex) + abs(ey);
+                        if (d < bd) { bd = d; bj = j; }
+                    }
+                    if (bj < 0) continue;
+                    from[i] = bj;
+                    mx[i] = o[3] - s_gl_prev[bj].x + dx;
+                    my[i] = o[0] - s_gl_prev[bj].y + dy;
+                    has[i] = true;
+                }
                 for (int i = 0; i < nv; ++i) {
                     if (gl_find(parent, i) != r || !has[i]) continue;
                     used[from[i]] = true;
@@ -852,7 +926,9 @@ static void glide_frame(bool on, int dx, int dy)
                  * at that speed through the change. */
                 int pieces = 0, found = 0, nstep = 0;
                 int stx[64], sty[64];                     /* each piece's step to its nearest */
+                int pbj[64], pstx[64], psty[64];          /* per piece (by i): its nearest, and the step to it */
                 for (int i = 0; i < nv; ++i) {
+                    pbj[i] = -1;
                     if (gl_find(parent, i) != r) continue;
                     ++pieces;
                     const uint8_t *o = oam + vis[i] * 4;
@@ -868,6 +944,7 @@ static void glide_frame(bool on, int dx, int dy)
                     if (bj >= 0 && !s_gl_prev[bj].age) {
                         stx[nstep] = o[3] - s_gl_prev[bj].x + dx;
                         sty[nstep++] = o[0] - s_gl_prev[bj].y + dy;
+                        pbj[i] = bj; pstx[i] = stx[nstep - 1]; psty[i] = sty[nstep - 1];
                     }
                     if (bj >= 0 && s_gl_prev_m[bj].valid) {
                         ++found;
@@ -894,6 +971,43 @@ static void glide_frame(bool on, int dx, int dy)
                     sx = stx[bk];
                     sy = sty[bk];
                     if (lg.lag) sx = stx[bk] - dx + s_spr_step;   /* on the sprite camera */
+                } else if (nstep * 2 > pieces && nstep >= 2) {
+                    /* No step most agree on, but the steps are close: several
+                     * small movers glued together by touching, not one body
+                     * changing pose. Mega Man 2's fire-breathing dog: a new
+                     * fireball every 3 frames, all the same tiles, each on its
+                     * own point of the arc (-4,+3 / -3,+4 / -3,+1 ...), the
+                     * tiles switching $DB/$DC at different times. One shared
+                     * step slid every ball off its path and snapped it back
+                     * each frame (a sawtooth: "the fire looks blurry"). Each
+                     * found piece glides on its own step, continuing its
+                     * nearest piece's motion (like the chain rule above). */
+                    int x0 = 99, x1 = -99, y0 = 99, y1 = -99;
+                    for (int a = 0; a < nstep; ++a) {
+                        if (stx[a] < x0) x0 = stx[a];
+                        if (stx[a] > x1) x1 = stx[a];
+                        if (sty[a] < y0) y0 = sty[a];
+                        if (sty[a] > y1) y1 = sty[a];
+                    }
+                    if (x1 - x0 <= GL_CHAIN_SPREAD && y1 - y0 <= GL_CHAIN_SPREAD) {
+                        for (int i = 0; i < nv; ++i) {
+                            if (gl_find(parent, i) != r || pbj[i] < 0) continue;
+                            int bj = pbj[i];
+                            used[bj] = true;
+                            BandMotion pm = s_gl_prev_m[bj], pmy = s_gl_prev_my[bj];
+                            ease_band(&pm, pstx[i], false);
+                            ease_band(&pmy, psty[i], false);
+                            s_gdx[vis[i]] = (int8_t)pstx[i];
+                            s_gdy[vis[i]] = (int8_t)psty[i];
+                            s_gl_ok[vis[i]] = true;
+                            s_gm[vis[i]] = pm;
+                            s_gmy[vis[i]] = pmy;
+                            s_glag[vis[i]] = s_gl_prev_lag[bj];
+                            s_lagshift[vis[i]] = 0;
+                            s_gliding += pstx[i] != 0 || psty[i] != 0;
+                        }
+                        continue;
+                    }
                 }
             }
             ease_band(&bm, sx, false);
