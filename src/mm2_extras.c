@@ -254,6 +254,61 @@ static void sprite_layer(void)
     }
 }
 
+/* ---- flash softening (FlashSoften) ----
+ * Measured (notes.txt Phase 5): every Mega Man 2 flash is the backdrop colour
+ * (palette entry 0) switched from black to white ($0F -> $30/$20): a Wily
+ * boss exploding (1 frame in 8 for ~3 s), the Wily Castle map (8 on, 8 off),
+ * picking a stage (4 on, 4 off), single frames in the last fights. None
+ * carries gameplay information. Only backdrop pixels are touched, never the
+ * characters or the scenery's tiles. 0 as the game, 1 soft (the white frames
+ * at 35%), 2 steady glow (default: while a flash goes on the backdrop holds
+ * a constant 25% brightening that fades out, no blinking), 3 no flash. */
+enum { FLASH_GAME, FLASH_SOFT, FLASH_STEADY, FLASH_NONE, FLASH_MODES };
+enum { FLASH_HOLD = 10, FLASH_SOFT_PCT = 35, FLASH_GLOW_PCT = 25, FLASH_FADE_FRAMES = 8, FLASH_RISE_FRAMES = 3 };
+static int     s_flash_saved = FLASH_STEADY, s_flash = FLASH_STEADY;
+static uint8_t s_fl_base = 0x0F;           /* the backdrop's own colour (last non-flash frame) */
+static bool    s_fl_white;                 /* this frame's backdrop is a flash */
+static int     s_fl_age = 99;              /* frames since the last flash frame */
+static double  s_fl_glow;                  /* Steady glow: current strength, 0-1 */
+static long    s_fl_frame = -1;
+static bool fl_dark(uint8_t v) { return v < 0x10 || (v & 0x0F) >= 0x0D; }
+static bool fl_light(uint8_t v) { return v >= 0x20 && (v & 0x0F) < 0x0D; }
+static uint32_t mix_argb(uint32_t a, uint32_t b, double t)
+{
+    uint32_t out = a & 0xFF000000u;
+    for (int s = 0; s < 24; s += 8) {
+        double ca = (a >> s) & 255, cb = (b >> s) & 255;
+        out |= (uint32_t)lround(ca + (cb - ca) * t) << s;
+    }
+    return out;
+}
+/* Once a frame, then recolour s_bg's backdrop pixels (s_bgop 0). */
+static void flash_frame_soften(void)
+{
+    uint8_t bd = cyc_render_palette(0) & 0x3F;
+    if (s_fl_frame != s_frame) {
+        s_fl_frame = s_frame;
+        s_fl_white = bd != s_fl_base && fl_light(bd) && fl_dark(s_fl_base);
+        if (!s_fl_white) s_fl_base = bd;
+        s_fl_age = s_fl_white ? 0 : s_fl_age < 99 ? s_fl_age + 1 : 99;
+        double target = s_fl_age <= FLASH_HOLD ? FLASH_GLOW_PCT / 100.0 : 0;
+        double fall = FLASH_GLOW_PCT / 100.0 / FLASH_FADE_FRAMES, rise = FLASH_GLOW_PCT / 100.0 / FLASH_RISE_FRAMES;
+        if (target > s_fl_glow) s_fl_glow = s_fl_glow + rise > target ? target : s_fl_glow + rise;   /* in over 3 frames */
+        else s_fl_glow = s_fl_glow - fall < target ? target : s_fl_glow - fall;                     /* out over 8 */
+    }
+    uint32_t base = cyc_render_color_value(s_fl_base), white = cyc_render_color_value(0x30), col;
+    if (s_flash == FLASH_GAME) return;
+    if (s_flash == FLASH_STEADY) {
+        if (s_fl_glow <= 0 && !s_fl_white) return;
+        col = mix_argb(base, white, s_fl_glow);
+    } else {
+        if (!s_fl_white) return;
+        col = s_flash == FLASH_SOFT ? mix_argb(base, white, FLASH_SOFT_PCT / 100.0) : base;
+    }
+    for (int i = 0; i < NES_W * NES_H; ++i)
+        if (!s_bgop[i]) s_bg[i] = col;
+}
+
 /* Background + every sprite into s_comp, sprites in the given order
  * (0 the game's, 1 lower in front). False if the background capture is
  * not ready yet (the first frame, or right after loading a state). */
@@ -261,6 +316,7 @@ static bool compose(int order)
 {
     if (!cyc_render_background(s_bg)) return false;
     memcpy(s_bgop, cyc_frame_bg_opaque(), sizeof(s_bgop));
+    flash_frame_soften();
     sprite_order(order);
     sprite_layer();
     for (int i = 0; i < NES_W * NES_H; ++i)
@@ -1552,6 +1608,7 @@ static void load_setting(void *ctx, const char *key, const char *value)
     else if (!strcmp(key, "EmuThread"))      s_thread = s_thread_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "ScreenShake"))    s_shake = s_shake_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "CameraEasing"))   s_ease = s_ease_saved = clampi(v, 0, 1);
+    else if (!strcmp(key, "FlashSoften"))    s_flash = s_flash_saved = clampi(v, 0, FLASH_MODES - 1);
     s_crop = s_crop_saved;
 }
 
@@ -1571,6 +1628,7 @@ static void save_settings(void *ctx, FILE *f)
     fprintf(f, "EmuThread = %d\n", s_thread_saved);
     fprintf(f, "ScreenShake = %d\n", s_shake_saved);
     fprintf(f, "CameraEasing = %d\n", s_ease_saved);
+    fprintf(f, "FlashSoften = %d\n", s_flash_saved);
 }
 
 static void power_on(void *ctx)
@@ -1688,6 +1746,7 @@ static const char *const RATE_CHOICES[] = { "60 (off)", "120", "180", "240" };
 static const int RATE_VALUES[] = { 0, 120, 180, 240 };
 static const char *const ORDER_CHOICES[] = { "Game's order", "Lower on screen in front" };
 static const char *const EASE_CHOICES[] = { "Quick", "Gentle" };
+static const char *const FLASH_CHOICES[] = { "As the game", "Soft", "Steady glow", "No flash" };
 static const char *const CROP_CHOICES[] = { "Off", "Standard", "More", "Custom (config.ini)" };
 static const Crop CROP_PRESETS[] = { { 0, 0, 0, 0 }, { 8, 8, 8, 8 }, { 12, 12, 12, 12 } };
 
@@ -1713,6 +1772,11 @@ static const RecompRuntimeUiItem s_menu[] = {
       "Runs the next NES frame on a second CPU core while the in-between pictures are shown, so they "
       "are evenly spaced and none are skipped. Off: one core (pictures can only come after each frame).",
       RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, NULL, 0, NULL },
+    { "mm2.flash", "Picture", "Screen flashes",
+      "The whole-screen white flashes (a Wily boss exploding, the castle map, choosing a stage, the last fights). "
+      "Steady glow: a gentle constant brightening instead of blinking. Soft: the flashes at a third. "
+      "No flash: none. Only the backdrop changes, never Mega Man, the enemies or the scenery.",
+      RECOMP_RUNTIME_UI_CHOICE, 0, FLASH_MODES - 1, 1, FLASH_CHOICES, FLASH_MODES, NULL },
     { "mm2.shake", "Picture", "Screen shake",
       "Some bosses shake the whole screen when they land or are hit. Off: the scenery holds still "
       "(the characters are never shaken by the game). On: as the game.",
@@ -1754,6 +1818,7 @@ static int menu_get(void *ctx, const RecompRuntimeUiItem *it, int *out)
     else if (key_is(it, "mm2.shots")) *out = s_shots;
     else if (key_is(it, "mm2.thread")) *out = s_thread;
     else if (key_is(it, "mm2.shake")) *out = s_shake;
+    else if (key_is(it, "mm2.flash")) *out = s_flash;
     else if (key_is(it, "mm2.order")) *out = s_order;
     else if (key_is(it, "mm2.crop")) *out = crop_preset();
     else return 0;
@@ -1774,6 +1839,7 @@ static int menu_set(void *ctx, const RecompRuntimeUiItem *it, int v)
     else if (key_is(it, "mm2.shots")) s_shots = s_shots_saved = v != 0;
     else if (key_is(it, "mm2.thread")) s_thread = s_thread_saved = v != 0;
     else if (key_is(it, "mm2.shake")) { s_shake = s_shake_saved = v != 0; s_prepared = -1; }
+    else if (key_is(it, "mm2.flash")) { s_flash = s_flash_saved = clampi(v, 0, FLASH_MODES - 1); s_prepared = -1; }
     else if (key_is(it, "mm2.order")) { s_order = s_order_saved = clampi(v, 0, 1); s_prepared = -1; }
     else if (key_is(it, "mm2.crop")) {
         if (v < 0 || v > 2) return 0;              /* Custom: edit config.ini */

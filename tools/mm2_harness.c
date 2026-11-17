@@ -33,6 +33,7 @@ int cyc_render_line_scroll_y(int y){return H_ly[y<0?0:y>239?239:y];}
 uint8_t cyc_render_chr(uint16_t a){(void)a;return 0xFF;}
 uint32_t cyc_render_color(int i){return (uint32_t)i;}
 uint8_t cyc_render_palette(int e){(void)e;return 0;}
+uint32_t cyc_render_color_value(uint8_t v){return v;}
 void cyc_render_capture_background(bool e){(void)e;}
 bool cyc_render_background(uint32_t *o){(void)o;return false;}
 const uint32_t *cyc_render_present(int *w,int *h){*w=*h=0;return NULL;}

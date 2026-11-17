@@ -263,3 +263,25 @@ it across the whole width, worse: the game's own garbage, also on real hardware.
    as the game drew it (hidden lines never). Model (tools/measure/render2.py, piece 12):
    garbage-zone rows on screen 1,924 -> 28 over 252 pictures; bottom edge clean.
    Beyond the original (Mesen shows the band; we don't).
+
+Play test 7: ladders PERFECT (user). Wood Man looks good. Boss doors "maybe a slight blur":
+ piece 74 (door scroll, every frame): edge columns all match the shifted previous frame
+ (no garbage; columns 20-31 = the energy bars, fixed sprites). Scenery 1.00 px/picture
+ with the 1/3-2/3 ramp. Mega Man walking through: 0.79-0.86 px/picture (4-frame rhythm),
+ 1.00 on his pose-change frame. Small; revisit if the user still sees it.
+
+Slowdown (birds, pieces 50-51/66-68): short stretches where OAM changes every other frame;
+ camera 1,0,1,0: scenery eases down smoothly 0.34 -> 0.03 px/picture (no stutter). OK.
+Pieces with 87% OAM unchanged = the weapon menu open (paused).
+
+FLASH SOFTENING (Phase 6 step 4) - src/mm2_extras.c flash_frame_soften(), in compose()
+ once a frame: the backdrop (palette entry 0) at frame end; a flash = it turned light
+ ($2x/$3x, not $xD-$xF) from a dark own colour. Only backdrop pixels of s_bg (s_bgop 0)
+ are recoloured (so history, the 60 Hz picture and the smoothed pictures all get it).
+ Menu Picture -> "Screen flashes" (mm2.flash), config FlashSoften: 0 as the game,
+ 1 Soft (35% white on flash frames), 2 Steady glow (DEFAULT, user's choice): 25% while a
+ flash goes on (hold 10 frames after the last), in over 3 frames, out over 8, 3 No flash.
+ Simulated on the PPU logs (tools/measure/flashsim.py): A, B, C, D all become one steady
+ glow, no blinking. Untested in a window yet. Not applied when both No sprite flicker
+ and smooth motion are off (the engine's own picture is shown then).
+Next: Steady blink (default on).
