@@ -81,3 +81,68 @@ Real play (2026-11-16 02:40-04:56, whole game beaten): only segments 458-817 sur
   Missing (lost hour): weapon-get / Dr. Light item screens, Wily 1 (dragon) -> top-up session.
 Tool: ~/work/states.py (Claude's) renders a contact sheet of segment start pictures from
   the .state files (chunks: 32-byte header, then tag u32-len data; PICI = 256x240 u16 colour indices).
+
+Top-up sessions (2026-11-17): 3 Robot Masters + weapon screens (113 segments), password to
+Wily 1 + dragon (37). Replayed per session stem (a folder replays only its NEWEST session).
+Seeds 14,637 -> 16,506. Builds rebuilt.
+segment_logs.py fixes: one measure folder per replay (sessions number pieces from 0); piece
+  length from the replay's .hashes (a save-state load restarts the frame count: piece 737,
+  107 frames, ran 129,000); finished pieces skipped on rerun (--redo to force).
+Measure run: 510 pieces, ~283,000 frames: every piece "interpreted: ROM 0" -> 100% native.
+
+## Phase 5: measurements (2026-11-17, whole recording; scripts in tools/measure/)
+
+Bands: 1 band in 282,702 frames, 2 in 217 -> no HUD split (as Phase 1 said).
+Camera X steps (frames): 0 234,511 | 1 23,274 | 2 9,188 | 4 894 | 8 225 | 3 98; +-256 jumps =
+  nametable switch between rooms (not motion). Y: 0 275,148 | 4 3,592 + -4 1,238 (screen
+  transitions, 4 px/frame) | 1 2,113.
+WALKING: 1.375 px/frame (11/8) on the 8-frame rhythm 1,2,1,1,2,1,1,2 (all top 8-step windows
+  are its rotations; long runs average 1.364-1.378). IDEAS.md prediction confirmed.
+  -> Camera easing window must be a multiple of 8: 8 is exactly even (trails 4.8 px). 6 wobbles;
+     16 would trail 10.3 px > SMOOTH_MAX_STEP 8. So MM2: Quick / Gentle(8). (NG1 had 6/8.)
+  Transitions: 4 px/frame constant (772 frames in long runs), vertical and horizontal.
+STARTS: rest -> full speed in ONE frame (11121121, 21211211), like NG1 (fence-flash case).
+  Inching: a tap = 1 px, then ~7 frames still, then walking (10000000 / 10000021 / 10000121).
+STOPS: the skid: after walking, 3-4 steps of 1,0,1,0 (0.5 px/frame, 30 Hz stutter at 240)
+  for 6-8 frames, then 0. (8-frame average makes it an even 0.5.)
+SLOWDOWN in the camera: rare: 26 short pauses (1-4 frames of 0) inside walks, several in
+  the alien fight (777-795).
+SPRITES: busiest line up to 34 (9+ in ~13% of frames) -> heavy NES flicker; no-flicker matters.
+  OAM: slots shift by a varying amount each frame (53, 11, 10, 54, 57, 41, 7...) ->
+  stable overlap order needed (lower on screen in front, the default).
+  Up to 64 visible (27,595 frames full): the game must leave sprites OUT of OAM then
+  (alternating) -> "1 on 1 off" presence (blinkers) the no-flicker draw can't fix.
+ENERGY BARS = fixed-on-screen sprites, tiles $87 full, $88-$8A partial, $8B empty, 7 rows
+  Y 24..72 step 8: health X 24 (pal 1), weapon X 16 (pal 0), boss X 40 (pal 1/3).
+  Tiles $87-$8B elsewhere only in the credits (799) and at X 71. Rule: those tiles at
+  X 16/24/40, Y 24-72 = never glide. (NG1's status-bar rule doesn't fire: no HUD band.)
+  Mega Man himself stays at screen X ~124-128 while walking (the camera follows him).
+TWO CAMERAS: no. Same-tile sprites step by -(this frame's scenery step): (2,1)->-1,
+  (1,2)->-2, (0,1)->-1, (1,0)->0. One camera -> turn NG1's sprite camera (GlLag) off.
+BLINKS (presence per tile, 8-frame windows): 2-on-2-off 33,659, 1-on-1-off 29,819,
+  3-on-1-off 2,846. Mega Man (tile 00 pal 1) both 2/2 and 1/1 (hit invincibility);
+  energy bar tiles pal 3 1/1 (boss bar), many enemy tiles 2/2.
+FLASHES (backdrop $0F -> $30 white, 403 times; palette changed in 20,615 frames, mostly
+  single-colour cycles and sprite palettes):
+  A  1 white frame every 8 for ~3 s: Wily boss exploding (548 pink room, 693 turret room)
+  B  8 white / 8 dark x3: the Wily Castle map screen (550, 603, 695, 766, dragon 7/36)
+  C  4 white / 4 dark x6: stage chosen on the stage select (3-boss session 3/46/76),
+     the alien's defeat (797)
+  D  single white frames: boss rush, Wily Machine, alien (733-795; 795 mostly white),
+     a few in Metal Man's stage (63-65)
+  None carries gameplay information like NG2's lightning (A-C are cutscene/transition
+  effects); D during fights: to confirm with the user.
+
+Decisions (user, 2026-11-17): soften ALL four flash kinds by default (Steady glow);
+add "Steady blink" (blinking sprites drawn steady ~50%), default ON.
+
+## Phase 6: features (started 2026-11-17)
+
+Step 1 (from the measurements, src/mm2_extras.c):
+  Camera easing: Quick / Gentle (8 frames, default). Softest removed (16 trails 10.3 px >
+    8 px limit; 6 wobbles). config CameraEasing / --camera-easing clamped to 0-1.
+  Quick-mode start speed WALK_SPEED 1.375 (was NG1's 1.5).
+  Sprite camera (GlLag) off: s_lag_enable = 0 (one camera).
+  energy_bar(): tiles $87-$8B, X 16/24/40, OAM Y 24-72 step 8 -> never glided, never grouped.
+  Kept from NG1: no flicker + stable order, crop 8, glide, second core, Steady shots off.
+Next: flash softening for the backdrop flashes (A-D), Steady blink, adapt glide_harness.c.

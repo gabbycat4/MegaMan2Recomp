@@ -305,14 +305,20 @@ typedef struct { double x, d0, v; double hist[EASE_MAX]; bool valid; double run;
  * frame; at 240 pictures a second the fine fences showed that as a flash.
  * Characters use the same easing, so Ryu running with the camera stays where
  * the game puts him on screen. */
-static int s_ease = 1, s_ease_saved = 1;
+static int s_ease = 1, s_ease_saved = 1;   /* Mega Man 2: 0 Quick, 1 Gentle (8 frames, default) */
 /* Only the scenery (the scroll bands) eases gently; characters keep the
  * quick easing, so Ryu and the enemies are drawn where they are (with
  * the gentle easing on characters too, a fast enemy was drawn up to 13 px
  * - 2.5 frames - behind its real spot). Still objects sit on the eased
  * scenery either way. bands_frame() sets s_ease_on while it eases bands. */
 static int s_ease_on;
-static int ease_window(void) { return s_ease_on == 2 ? 8 : s_ease_on == 1 ? 6 : EASE_N; }
+/* Mega Man 2 walks 1.375 px a frame on an 8-frame rhythm (1,2,1,1,2,1,1,2;
+ * notes.txt Phase 5): only a window that is a multiple of 8 averages it out
+ * evenly. 8 trails 4.8 px; 16 would trail 10.3 px, past SMOOTH_MAX_STEP. So
+ * Gentle = 8 and there is no Softest (NG1's 6 would wobble 1.33/1.50). */
+enum { EASE_GENTLE_N = 8 };
+static const double WALK_SPEED = 1.375;   /* Mega Man's walk (NG1: Ryu's 1.5) */
+static int ease_window(void) { return s_ease_on ? EASE_GENTLE_N : EASE_N; }
 static BandMotion s_bm[MAX_PF_BANDS], s_bm_prev[MAX_PF_BANDS];
 /* Up and down, the same way (Contra's Waterfall: the camera climbs after
  * the player with the game's own slowing steps 3,3,2,2,2,1,1,0,1,0 px and
@@ -332,7 +338,7 @@ static void ease_band(BandMotion *m, double d, bool jump)
          * with no history - the stage start, after a respawn or a cinema
          * scene - jerked back 2 px before moving: the 1-1 fence flashed.) */
         m->d0 = 0;
-        double sp = s_ease_on ? fabs(d) : fabs(d) <= 2 ? 1.5 : fabs(d);  /* at running speed (see below) */
+        double sp = s_ease_on ? fabs(d) : fabs(d) <= 2 ? WALK_SPEED : fabs(d);  /* at running speed (see below) */
         for (int i = 0; i < EASE_MAX; ++i) m->hist[i] = jump || d == 0 ? 0 : d > 0 ? sp : -sp;
         /* Gentle/Softest: as if it had moved at this speed for the whole
          * window, so the picture already trails by the moving average's
@@ -347,10 +353,10 @@ static void ease_band(BandMotion *m, double d, bool jump)
          * zeros before it, the picture crept off (0.7, 1.0 px a frame), fell
          * behind, then overshot to 1.73 and wobbled 1.6/1.7 for ~10 frames
          * catching up: the fence looked jarring at every start. So a start
-         * begins at the last run's speed (1.5 the first time). */
+         * begins at the last run's speed (WALK_SPEED the first time). */
         bool rest = m->hist[EASE_MAX - 1] == 0 && fabs(m->x - m->d0) < 0.01;   /* stopped, picture caught up */
         if (!s_ease_on && rest && d != 0) {
-            double sp = m->run > 0 ? m->run : (fabs(d) <= 2 ? 1.5 : fabs(d));
+            double sp = m->run > 0 ? m->run : (fabs(d) <= 2 ? WALK_SPEED : fabs(d));
             for (int i = 0; i < EASE_MAX; ++i) m->hist[i] = d > 0 ? sp : -sp;
         }
     }
@@ -606,7 +612,9 @@ static int sprite_cam_step(int d2, int d1, int d0)
     if (d1) return d2 == 0 ? d1 : 0;
     return 0;
 }
-static int s_lag_enable = 1;             /* tools/glide_harness.c compares with 0 */
+/* Mega Man 2 has ONE camera (notes.txt Phase 5: still sprites always step by
+ * this frame's scenery step), so NG1's sprite camera is off. */
+static int s_lag_enable = 0;             /* tools/glide_harness.c compares with 1 */
 /* What each tile (and palette) was last decided to be: a lantern that
  * scrolls into view starts with its tile's answer instead of wobbling for
  * the 3 frames it takes to tell (the item tiles always lag). */
@@ -638,7 +646,17 @@ static void lag_update(GlLag *g, int mcur, int mprev, bool moving)
  * lantern Ryu walks past never takes his motion. */
 /* Mega Man 2: no such tiles known yet (CHR RAM: tile numbers depend on what the
  * stage loaded). Revisit in Phase 5 (pickups? energy bars?). */
-static bool item_tile(uint8_t t) { (void)t; return false; }
+/* Mega Man 2's energy bars (health X 24, weapon X 16, boss X 40): sprites
+ * $87 (full) .. $8B (empty) in a column of 7 at OAM Y 24..72. They stay put
+ * on screen while the camera moves (measured: 1.4 million sprite-frames;
+ * these tiles appear elsewhere only in the credits and at X 71). There is no
+ * HUD band to tell them by, so they are known by tile and place: never
+ * glided, never grouped with a character. */
+static bool energy_bar(const uint8_t *o)
+{
+    return o[1] >= 0x87 && o[1] <= 0x8B && (o[3] == 16 || o[3] == 24 || o[3] == 40) &&
+           o[0] >= 24 && o[0] <= 72 && (o[0] & 7) == 0;
+}
 static int gl_find(int *parent, int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
 /* Two pieces of one character: touching, in the same palette. Ryu
  * (purple), his shadow clones (orange) and a lantern (red) can overlap but
@@ -752,7 +770,7 @@ static void glide_frame(bool on, int dx, int dy)
         for (int i = 0; i < nv; ++i) parent[i] = i;
         for (int i = 0; i < nv; ++i)
             for (int j = i + 1; j < nv; ++j)
-                if (solid[i] && solid[j] && lagp[i] == lagp[j] && item_tile(oam[vis[i] * 4 + 1]) == item_tile(oam[vis[j] * 4 + 1]) &&
+                if (solid[i] && solid[j] && lagp[i] == lagp[j] && !energy_bar(oam + vis[i] * 4) && !energy_bar(oam + vis[j] * 4) &&
                     touching(oam + vis[i] * 4, oam + vis[j] * 4, h))
                     parent[gl_find(parent, i)] = gl_find(parent, j);
         for (int r = 0; r < nv; ++r) {
@@ -989,6 +1007,7 @@ static void sprite_glide_offset(int slot, double phase, double *gx, double *gy)
 {
     *gx = *gy = 0;
     if (!(s_glide && s_present_rate > 60)) return;
+    if (energy_bar(s_snap_oam + slot * 4)) return;   /* fixed on screen */
     {   /* On a band other than the camera's (the status bar: the item box's
          * icon is a sprite): fixed on that band, never glided. The game
          * keeps it still on screen; glided as a character it looked like it
@@ -1319,7 +1338,7 @@ static void load_setting(void *ctx, const char *key, const char *value)
     else if (!strcmp(key, "SteadyShots"))    s_shots = s_shots_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "EmuThread"))      s_thread = s_thread_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "ScreenShake"))    s_shake = s_shake_saved = clampi(v, 0, 1);
-    else if (!strcmp(key, "CameraEasing"))   s_ease = s_ease_saved = clampi(v, 0, 2);
+    else if (!strcmp(key, "CameraEasing"))   s_ease = s_ease_saved = clampi(v, 0, 1);
     s_crop = s_crop_saved;
 }
 
@@ -1427,7 +1446,7 @@ static bool option(void *ctx, const char *name, const char *value)
     if (!strcmp(name, "--emu-thread"))      return parse_int(value, 0, 1, &s_thread);
     if (!strcmp(name, "--char-glide"))      return parse_int(value, 0, 1, &s_glide);
     if (!strcmp(name, "--steady-shots"))    return parse_int(value, 0, 1, &s_shots);
-    if (!strcmp(name, "--camera-easing"))   return parse_int(value, 0, 2, &s_ease);
+    if (!strcmp(name, "--camera-easing"))   return parse_int(value, 0, 1, &s_ease);
     if (!strcmp(name, "--plain"))           return parse_int(value, 0, 1, &s_plain);
     if (!strcmp(name, "--present-scale"))   return parse_int(value, 1, SCALE_MAX, &s_scale);
     FILE **fp = !strcmp(name, "--scroll-log") ? &s_scroll_log
@@ -1452,7 +1471,7 @@ static bool option(void *ctx, const char *name, const char *value)
 static const char *const RATE_CHOICES[] = { "60 (off)", "120", "180", "240" };
 static const int RATE_VALUES[] = { 0, 120, 180, 240 };
 static const char *const ORDER_CHOICES[] = { "Game's order", "Lower on screen in front" };
-static const char *const EASE_CHOICES[] = { "Quick", "Gentle", "Softest" };
+static const char *const EASE_CHOICES[] = { "Quick", "Gentle" };
 static const char *const CROP_CHOICES[] = { "Off", "Standard", "More", "Custom (config.ini)" };
 static const Crop CROP_PRESETS[] = { { 0, 0, 0, 0 }, { 8, 8, 8, 8 }, { 12, 12, 12, 12 } };
 
@@ -1462,9 +1481,10 @@ static const RecompRuntimeUiItem s_menu[] = {
       "the characters glide a fraction of a pixel in each. 240 or 180 suit a 240 Hz FreeSync/G-Sync monitor.",
       RECOMP_RUNTIME_UI_CHOICE, 0, 3, 1, RATE_CHOICES, 4, RATE_VALUES },
     { "mm2.ease", "Smooth motion", "Camera easing",
-      "How the scenery and the characters start and stop. Quick: at full speed at once, like the game. "
-      "Gentle: speeds up and slows down over 6 frames (1/10 s), mellow on fine patterns. Softest: over 8 frames.",
-      RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, EASE_CHOICES, 3, NULL },
+      "How the scenery starts and stops. Quick: at full speed at once, like the game. "
+      "Gentle: speeds up and slows down over 8 frames (Mega Man's walking rhythm), so walks are perfectly even "
+      "and starts, stops and the skid are smooth on fine patterns.",
+      RECOMP_RUNTIME_UI_CHOICE, 0, 1, 1, EASE_CHOICES, 2, NULL },
     { "mm2.glide", "Smooth motion", "Character glide",
       "With 120/180/240 pictures per second, Mega Man and the enemies glide between the game's positions "
       "instead of hopping. Off: they stay where the game put them on screen.",
@@ -1534,7 +1554,7 @@ static int menu_set(void *ctx, const RecompRuntimeUiItem *it, int v)
         s_prepared = -1;
     }
     else if (key_is(it, "mm2.glide")) s_glide = s_glide_saved = v != 0;
-    else if (key_is(it, "mm2.ease")) s_ease = s_ease_saved = clampi(v, 0, 2);
+    else if (key_is(it, "mm2.ease")) s_ease = s_ease_saved = clampi(v, 0, 1);
     else if (key_is(it, "mm2.shots")) s_shots = s_shots_saved = v != 0;
     else if (key_is(it, "mm2.thread")) s_thread = s_thread_saved = v != 0;
     else if (key_is(it, "mm2.shake")) { s_shake = s_shake_saved = v != 0; s_prepared = -1; }
