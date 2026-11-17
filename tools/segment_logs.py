@@ -2,7 +2,7 @@
 """Measure a recorded play session: run every diagnostics segment headless
 with the measurement logs on, a few in parallel.
 
-  python -I tools/segment_logs.py [REPLAY_DIR] [--jobs N] [--shot-every K] [--redo]
+  python -I tools/segment_logs.py [REPLAY_DIR] [--jobs N] [--shot-every K] [--redo] [--only 10,12]
 
 Pieces whose log already ends with the run's summary are skipped (--redo: run all).
 
@@ -77,9 +77,14 @@ def main():
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--shot-every', type=int, default=150)
     ap.add_argument('--redo', action='store_true', help='rerun pieces that already finished')
+    ap.add_argument('--only', help='comma-separated piece numbers (e.g. 10,12); implies --redo for them')
     a = ap.parse_args()
     rdir = Path(a.replay_dir).resolve() if a.replay_dir else Path(sorted(glob.glob(str(ROOT / 'build-play/diagnostics/replay-*')))[-1])
     segs = sorted(int(p.name[8:14]) for p in rdir.glob('segment-*.state'))
+    if a.only:
+        want = {int(s) for s in a.only.split(',')}
+        segs = [s for s in segs if s in want]
+        a.redo = True
     # One folder per replay: sessions number their pieces from 0, so two
     # sessions in one folder would overwrite each other.
     out = ROOT / 'build-play/diagnostics/measure' / rdir.name

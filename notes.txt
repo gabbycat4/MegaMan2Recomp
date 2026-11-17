@@ -199,3 +199,21 @@ Quick better going down, blurry going up). Measured on piece 12 (up) and 10 (dow
    with a 3 px step plus the X 256->0 nametable switch (no jump: step_x picks 0).
  Up-scrolls show 2 bands for a few frames (line 0 at X 0, the rest at X 256): the 217
  two-band frames of Phase 5. The biggest band is the camera; fine.
+
+Play test 3: left/right great on Gentle; up/down still "stutter + blur", worse going up;
+user: "the grass shows all garbled going up" (like DD2's edges).
+ 6 HIDDEN EDGE LINES: shots of every frame of piece 12 (up-scroll, frames 6984-7047):
+   the NES's bottom 8 lines (232-239) hold the NEXT screen's grass while the wall above
+   is brown wood - the scroll wraps inside one nametable and the game writes the
+   incoming screen there (hidden on a TV, under the 8 px crop). The smoothing trails the
+   scroll up to 8 px, shifting the picture so those lines show: garbled grass at the
+   bottom going up (at the top going down, darker). Fix: s_bgh[2] = the last two frames'
+   backgrounds with their camera (s_cum_x/y, s_cum_gen bumped on a band jump); a row from
+   a hidden line (< crop top or > 239 - crop bottom) of the camera band is taken from the
+   frame where that stage row was on screen and clean, else the nearest clean line.
+   Background capture per frame +0.5 MB memory, 2 memcpy.
+ Pacing log (pacing.log, session 045148, Quick, ladder scrolls): 3,277 frames, picture
+   gaps 4.05-4.30 ms (p05-p95), 3 in-between pictures on 3,243 frames, emulation median
+   9.6 ms. One cluster, frames 783-813: emulation alternating 9 / 15-18 ms, draw+hold
+   2-3 -> 4.4 ms, every other frame without in-between pictures (30 Hz for 0.5 s).
+   Cause unknown (a scroll? the OS?): watch for it.

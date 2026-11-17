@@ -152,6 +152,20 @@ static int busiest_line(void)
 static uint32_t s_native[NES_W * NES_H];
 static uint32_t s_bg[NES_W * NES_H];
 static uint8_t  s_bgop[NES_W * NES_H];
+/* The last two frames' backgrounds, with where the camera was (Mega Man 2's
+ * screen scrolls: notes.txt Phase 6). While the smoothing trails a vertical
+ * scroll, a picture shifted up to 8 px shows the NES's hidden edge lines
+ * (0-7, 232-239) - and the game writes the next screen there (it wraps
+ * inside one nametable): garbled grass at the bottom going up. Those rows
+ * of the stage were on screen, clean, a frame or two before. */
+enum { BG_HIST = 2 };
+static uint32_t s_bgh[BG_HIST][NES_W * NES_H];
+static uint8_t  s_bgoph[BG_HIST][NES_W * NES_H];
+static long     s_bgh_x[BG_HIST], s_bgh_y[BG_HIST], s_bgh_gen[BG_HIST];
+static bool     s_bgh_ok[BG_HIST];
+static long     s_bg_x, s_bg_y, s_bg_gen; static bool s_bg_ok;   /* s_bg's camera */
+static long     s_cum_x, s_cum_y, s_cum_gen;                     /* the camera band's position */
+static long     s_bgh_frame = -1;
 static uint8_t  s_at[NES_W * NES_H];      /* sprite pixel: 1 in front of the background, 2 behind */
 static uint32_t s_spr[NES_W * NES_H];
 static uint32_t s_comp[NES_W * NES_H];
@@ -326,6 +340,7 @@ static BandMotion s_bm[MAX_PF_BANDS], s_bm_prev[MAX_PF_BANDS];
  * else glided). + = the camera moved down (the picture moves up). */
 static BandMotion s_bmy[MAX_PF_BANDS], s_bmy_prev[MAX_PF_BANDS];
 static int        s_band_dy[MAX_PF_BANDS];
+static bool       s_band_jump[MAX_PF_BANDS];   /* not continuing last frame's position */
 static const double EASE_GAIN = 0.15;
 static bool s_in_bands;                    /* ease_band() is easing the scenery (bands_frame) */
 static const double FAST_STEP = 3, FAST_ACCEL = 4.0 / 3.0;
@@ -567,6 +582,7 @@ static void bands_frame_eased(void)
         s_band[b] = (Band){ y0, x, on, s_line_sx[y0], 0, 0, 0, s_line_entering[y0], yv };
         s_band_dx[b] = 0;
         s_band_dy[b] = 0;
+        s_band_jump[b] = true;               /* until matched with last frame's band */
         for (int j = 0; j < s_nband_prev && on; ++j)
             if (s_band_prev[j].on && s_band_prev[j].start == y0) {
                 /* the smoothing follows the steady position; sprites do not shake */
@@ -579,6 +595,7 @@ static void bands_frame_eased(void)
                 int dyv = wrap_step(yv - s_band_prev[j].y, 240);
                 bool jumpy = jump || abs(dyv) > SMOOTH_MAX_STEP;
                 s_band_dy[b] = jumpy ? 0 : dyv;
+                s_band_jump[b] = jumpy;
                 s_bmy[b] = s_bmy_prev[j];
                 ease_band(&s_bmy[b], s_band_dy[b], jumpy);
             }
@@ -1207,17 +1224,31 @@ static void draw_smooth(uint32_t *out, int ow, int oh, int k, Crop c)
             yn = clampi(yn, s_band[b].start, y1 - 1);
         }
         yn = clampi(yn, 0, NES_H - 1);
+        const uint32_t *bgsrc = s_bg; const uint8_t *opsrc = s_bgop; int srcid = 0;
+        int clean0 = c.top, clean1 = NES_H - 1 - c.bottom;
+        if (koy && b >= 0 && b == s_cam_band && (yn < clean0 || yn > clean1)) {
+            /* a hidden edge line: the same stage row from the last frames */
+            int h, found = 0;
+            for (h = 0; h < BG_HIST && !found; ++h) {
+                if (!s_bgh_ok[h] || !s_bg_ok || s_bgh_gen[h] != s_bg_gen || s_bgh_x[h] != s_bg_x) continue;
+                long yh = s_bg_y + yn - s_bgh_y[h];
+                if (yh >= clean0 && yh <= clean1) {
+                    bgsrc = s_bgh[h]; opsrc = s_bgoph[h]; yn = (int)yh; srcid = h + 1; found = 1;
+                }
+            }
+            if (!found) yn = clampi(yn, clean0, clean1);    /* else the nearest clean line */
+        }
         double off = (s_present_rate > 60 ? band_offset(b, s_phase) : 0) + shake_off(b);
         int ko = (int)lround(off * k);
-        if (y && yn == prev_src && ko == prev_ko) {   /* the same as the row above */
+        if (y && yn + srcid * 1000 == prev_src && ko == prev_ko) {   /* the same as the row above */
             memcpy(o, o - ow, (size_t)ow * sizeof(*o));
             memcpy(bo, bo - ow, (size_t)ow);
             continue;
         }
-        prev_src = yn;
+        prev_src = yn + srcid * 1000;
         prev_ko = ko;
-        const uint32_t *bg = s_bg + yn * NES_W;
-        const uint8_t *op = s_bgop + yn * NES_W;
+        const uint32_t *bg = bgsrc + yn * NES_W;
+        const uint8_t *op = opsrc + yn * NES_W;
         int g = c.left * k - ko;
         int sx = floordiv(g, k), rem = g - sx * k;
         for (int x = 0; x < ow; ++x) {
@@ -1330,6 +1361,16 @@ static void prepare(void)
 {
     s_prepared = s_frame;
     s_have_comp = false;
+    if (s_bgh_frame != s_frame) {                         /* once a frame: last frame's background becomes history */
+        s_bgh_frame = s_frame;
+        memmove(s_bgh[1], s_bgh[0], sizeof(s_bgh[0]));
+        memmove(s_bgoph[1], s_bgoph[0], sizeof(s_bgoph[0]));
+        s_bgh_x[1] = s_bgh_x[0]; s_bgh_y[1] = s_bgh_y[0]; s_bgh_gen[1] = s_bgh_gen[0]; s_bgh_ok[1] = s_bgh_ok[0];
+        memcpy(s_bgh[0], s_bg, sizeof(s_bg));
+        memcpy(s_bgoph[0], s_bgop, sizeof(s_bgop));
+        s_bgh_x[0] = s_bg_x; s_bgh_y[0] = s_bg_y; s_bgh_gen[0] = s_bg_gen; s_bgh_ok[0] = s_bg_ok;
+        s_bg_ok = false;
+    }
     if (!grab_native()) return;
     if (count_bands() >= CINEMA_BANDS) return;           /* cinema: as the NES drew it */
     bool smooth = (s_present_rate > 60 && s_nband > 0) || shake_active();
@@ -1347,6 +1388,7 @@ static void prepare(void)
         if (s_midchr_hold > 0) return;
     }
     if (s_unlimit || smooth) s_have_comp = compose(s_unlimit ? s_order : 0);
+    if (s_have_comp) { s_bg_x = s_cum_x; s_bg_y = s_cum_y; s_bg_gen = s_cum_gen; s_bg_ok = true; }
     if (s_have_comp && smooth) snapshot_sprites();
 }
 
@@ -1531,6 +1573,8 @@ static void frame_end(void *ctx)
     s_extras.present_rate = (unsigned)s_present_rate;
     bands_frame();
     glide_frame(s_nband > 0, s_cam_dx, s_cam_dy);
+    if (s_nband > 0 && s_cam_band >= 0 && !s_band_jump[s_cam_band]) { s_cum_x += s_cam_dx; s_cum_y += s_cam_dy; }
+    else ++s_cum_gen;
     static bool capture_on;
     if (!capture_on) {
         cyc_render_capture_background(true);   /* whole from the next frame */
