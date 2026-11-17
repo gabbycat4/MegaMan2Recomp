@@ -441,7 +441,7 @@ static void ease_band(BandMotion *m, double d, bool jump)
          * frame, a 15 Hz judder ("the ladder screen change stutters"). */
         bool rest = fabs(m->x - m->d0) < 0.01;   /* picture caught up */
         for (int i = 0; i < EASE_MAX; ++i) rest = rest && m->hist[i] == 0;
-        if (!s_ease_on && rest && d != 0) {
+        if (!s_ease_on && rest && d != 0 && !(s_in_bands && fabs(d) >= FAST_STEP)) {   /* fast scenery: its own rule below */
             double sp = m->run > 0 ? m->run : (fabs(d) <= 2 ? WALK_SPEED : fabs(d));
             for (int i = 0; i < EASE_MAX; ++i) m->hist[i] = d > 0 ? sp : -sp;
         }
@@ -473,8 +473,32 @@ static void ease_band(BandMotion *m, double d, bool jump)
          * start and stop. Instead: speed changes at most FAST_ACCEL px a
          * frame, every frame: 1.33, 2.67, 4 (0.33, 0.67, 1 px a picture at
          * 240), ending each frame 4 px behind; stopping, 2.67, 1.33, 0. */
-        if (d != 0) {
+        /* Stop-and-go fast scenery (the password screen slides 8 px every 3
+         * frames: 8,0,0): aim at the average of the last 6 steps (6 averages
+         * 2- and 3-frame rhythms: 2.67 px, 0.67 a picture), not this step -
+         * it accelerated and braked every frame (0.33, 0.25, a 4.9 px jump:
+         * "the blue squares flash like NG1's fence"). Brake only when the
+         * motion has really stopped. */
+        double a6 = 0;
+        for (int i = EASE_MAX - 6; i < EASE_MAX; ++i) a6 += m->hist[i];
+        a6 /= 6;
+        bool cont6 = d != 0 && m->hist[EASE_MAX - 2] != 0 && (m->hist[EASE_MAX - 2] > 0) == (d > 0);
+        /* the rhythm: frames between the last two steps (P), frames since the last (s) */
+        int last = -1, prev = -1;
+        for (int i = EASE_MAX - 1; i >= 0 && prev < 0; --i)
+            if (m->hist[i] != 0) { if (last < 0) last = i; else prev = i; }
+        int s = last >= 0 ? EASE_MAX - 1 - last : 99;
+        int P = last >= 0 && prev >= 0 ? last - prev : 3;
+        if (cont6) {
             double dv = d - m->v;
+            v = m->v + (dv > FAST_ACCEL ? FAST_ACCEL : dv < -FAST_ACCEL ? -FAST_ACCEL : dv);
+        } else if (s < 6 && P > 1 && P <= 6) {
+            /* stop-and-go: cover what is left evenly until the next step is due
+             * (8,0,0: 2.67 px every frame, 0.67 a picture) */
+            int left = P - s;
+            v = e / (left < 1 ? 1 : left);
+        } else if (d != 0) {
+            double dv = d - m->v;                 /* a single step after rest */
             v = m->v + (dv > FAST_ACCEL ? FAST_ACCEL : dv < -FAST_ACCEL ? -FAST_ACCEL : dv);
         } else {
             /* The game stopped: brake, at the speed from which slowing by
@@ -503,7 +527,12 @@ static void ease_band(BandMotion *m, double d, bool jump)
      * whole 8 px went in one frame and the leaf still hopped at 15 Hz on a
      * bent path ("the leaves are off a bit"). */
     bool cont = d != 0 && m->hist[EASE_MAX - 2] != 0 && (m->hist[EASE_MAX - 2] > 0) == (d > 0);
-    double cap = SMOOTH_MAX_STEP - (cont ? fabs(d) : fabs(avg));
+    double r4 = 0, r6 = 0;                         /* recent average steps over 4 and 6 frames */
+    for (int i = EASE_MAX - 6; i < EASE_MAX; ++i) { r6 += m->hist[i]; if (i >= EASE_MAX - 4) r4 += m->hist[i]; }
+    r4 = fabs(r4 / 4); r6 = fabs(r6 / 6);
+    /* intermittent: the smaller of the two (the leaf 0,0,0,8: 2; the
+     * password slide 8,0,0: 2 or 2.67 - room to spread each step) */
+    double cap = SMOOTH_MAX_STEP - (cont ? fabs(d) : (r4 < r6 ? r4 : r6));
     if (cap < 0) cap = 0;
     if (e - v > cap) v = e - cap;
     if (e - v < -cap) v = e + cap;
@@ -801,7 +830,11 @@ static int gl_find(int *parent, int i) { while (parent[i] != i) i = parent[i] = 
  * eased apart and the face slid up to 2 px on his head and back ("his eyes
  * go up and down", notes.txt Phase 6). The face joins the touching body. */
 static bool mm_face(const uint8_t *o) { return o[1] == 0x00 && (o[2] & 3) == 1; }
-static bool mm_body(const uint8_t *o) { return o[1] < 0x50 && (o[2] & 3) == 0; }
+/* His pieces: tiles below $80 in palette 0 (body) or 1 (skin). Measured over
+ * the whole recording: the tiles found beside the face 90%+ of the time run
+ * $01-$2B, $3A-$4B, $53/$54/$59 and $70-$73; from $80 up it is his items
+ * (Item-1 $95-$97, palette 0, only 30-40% beside him: he stands on it). */
+static bool mm_body(const uint8_t *o) { return o[1] < 0x80 && (o[2] & 3) <= 1; }
 /* Two pieces of one character: touching, in the same palette. Ryu
  * (purple), his shadow clones (orange) and a lantern (red) can overlap but
  * are never one character. Measured: a sprite keeps its palette from frame
@@ -810,6 +843,12 @@ static bool mm_body(const uint8_t *o) { return o[1] < 0x50 && (o[2] & 3) == 0; }
 static bool touching(const uint8_t *a, const uint8_t *b, int h)
 {
     bool same = ((a[2] ^ b[2]) & 3) == 0 || (mm_face(a) && mm_body(b)) || (mm_face(b) && mm_body(a));
+    /* Mega Man's pieces never group with anything else: his items share his
+     * palette (Item-1, $95-$97, palette 0). Standing on one, he and the
+     * platform became one character with one motion - the platform's rise
+     * and his landing pulled against each other: a bounce on every landing. */
+    bool ma = mm_body(a) || mm_face(a), mb = mm_body(b) || mm_face(b);
+    if (ma != mb) return false;
     return same && abs((int)a[3] - (int)b[3]) <= 8 && abs((int)a[0] - (int)b[0]) <= h;
 }
 

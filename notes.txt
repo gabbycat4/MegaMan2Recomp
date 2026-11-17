@@ -285,3 +285,22 @@ FLASH SOFTENING (Phase 6 step 4) - src/mm2_extras.c flash_frame_soften(), in com
  glow, no blinking. Untested in a window yet. Not applied when both No sprite flicker
  and smooth motion are off (the engine's own picture is shown then).
 Next: Steady blink (default on).
+
+Play test 8 (session 052936 -> replay 053613, 29 pieces): flash glow "great".
+ 10 PASSWORD SLIDE ("the blue squares flash like NG1's fence"): the screen slides 8 px
+    every 3 frames (8,0,0; 32 frames x 8 = 256 px; pieces 1 and 12). Drawn: Gentle 0.33,
+    0.25, a 4.92 px jump...; Quick 1.00/0.67/0.33. Fix in the fast-scenery branch: the
+    rhythm (P = frames between the last two steps, s = since the last); stop-and-go
+    (2 <= P <= 6): cover what is left evenly until the next step (v = e / (P - s));
+    continuous: limited acceleration; stopped: brake. Cap for intermittent motion = the
+    smaller of the 4- and 6-frame averages. Quick's rest-start rule skipped for fast
+    scenery. Both slides, both modes: all 384 moving pictures exactly 0.67 px.
+    Ladder up/down, door: ramps 0.33/0.67/1.00 and brakes unchanged.
+ 11 ITEM-1 BOUNCE (also NG2's red power-ups): Item-1 is $95-$97 in palette 0 = Mega Man's
+    palette; standing on it, touching + same palette = one character -> the platform's
+    rise and his landing shared one motion. Mega Man's pieces (mm_body: tiles < $80,
+    palette 0/1, measured: $01-$2B, $3A-$4B, $53/$54/$59, $70-$73 beside the face 90%+)
+    never group with anything else. Item-1 back 97 -> 0, jumps 37 -> 0; face off-spot
+    152 -> 144; whole session slightly better on every count.
+ (Wood Man's first-test session numbers unchanged for fire 6.8%/3.7%, leaves 120.)
+Next: Steady blink.
