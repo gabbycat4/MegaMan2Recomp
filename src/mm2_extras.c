@@ -158,7 +158,14 @@ static uint8_t  s_bgop[NES_W * NES_H];
  * (0-7, 232-239) - and the game writes the next screen there (it wraps
  * inside one nametable): garbled grass at the bottom going up. Those rows
  * of the stage were on screen, clean, a frame or two before. */
-enum { BG_HIST = 2 };
+/* Measured on an up-scroll (piece 12): the game's own garbage reaches 16
+ * lines up from the bottom edge, 8 of them visible on a real NES (Mesen
+ * shows a faint band of the next screen's grass across the whole width).
+ * While the screen scrolls vertically, the 8 lines inside each crop edge
+ * also come from the frame that showed that stage row cleanly: 16 px back
+ * at 4 px a frame is 4 frames. */
+enum { BG_HIST = 4, VSCROLL_EDGE = 8, VSCROLL_HOLD = 4 };
+static int s_vscroll_age = 99;            /* frames since the camera band last moved up/down */
 static uint32_t s_bgh[BG_HIST][NES_W * NES_H];
 static uint8_t  s_bgoph[BG_HIST][NES_W * NES_H];
 static long     s_bgh_x[BG_HIST], s_bgh_y[BG_HIST], s_bgh_gen[BG_HIST];
@@ -433,7 +440,14 @@ static void ease_band(BandMotion *m, double d, bool jump)
      * was clamped to 8, nothing moved between frames and the scenery jumped
      * 4 px 60 times a second - the "motion blur" on ladders and room scrolls,
      * worse with Gentle, which wants to trail 14 px.) */
-    double cap = SMOOTH_MAX_STEP - fabs(d);
+    /* The next step is this one again only for continuous motion (the last
+     * two steps one way: scrolls, falls, walking); for intermittent motion
+     * it is the recent average. Wood Man's leaf shield moves 8 px once every
+     * 4 frames (0,0,0,8): with "8 - |step|" there was no room left, the
+     * whole 8 px went in one frame and the leaf still hopped at 15 Hz on a
+     * bent path ("the leaves are off a bit"). */
+    bool cont = d != 0 && m->hist[EASE_MAX - 2] != 0 && (m->hist[EASE_MAX - 2] > 0) == (d > 0);
+    double cap = SMOOTH_MAX_STEP - (cont ? fabs(d) : fabs(avg));
     if (cap < 0) cap = 0;
     if (e - v > cap) v = e - cap;
     if (e - v < -cap) v = e + cap;
@@ -1233,7 +1247,9 @@ static void draw_smooth(uint32_t *out, int ow, int oh, int k, Crop c)
         yn = clampi(yn, 0, NES_H - 1);
         const uint32_t *bgsrc = s_bg; const uint8_t *opsrc = s_bgop; int srcid = 0;
         int clean0 = c.top, clean1 = NES_H - 1 - c.bottom;
-        if (koy && b >= 0 && b == s_cam_band && (yn < clean0 || yn > clean1)) {
+        bool vscroll = s_present_rate > 60 && s_vscroll_age < VSCROLL_HOLD;
+        if (vscroll) { clean0 += VSCROLL_EDGE; clean1 -= VSCROLL_EDGE; }
+        if ((koy || vscroll) && b >= 0 && b == s_cam_band && (yn < clean0 || yn > clean1)) {
             /* a hidden edge line: the same stage row from the last frames */
             int h, found = 0;
             for (h = 0; h < BG_HIST && !found; ++h) {
@@ -1243,7 +1259,7 @@ static void draw_smooth(uint32_t *out, int ow, int oh, int k, Crop c)
                     bgsrc = s_bgh[h]; opsrc = s_bgoph[h]; yn = (int)yh; srcid = h + 1; found = 1;
                 }
             }
-            if (!found) yn = clampi(yn, clean0, clean1);    /* else the nearest clean line */
+            if (!found) yn = clampi(yn, c.top, NES_H - 1 - c.bottom);   /* else as the game drew it, never a hidden line */
         }
         double off = (s_present_rate > 60 ? band_offset(b, s_phase) : 0) + shake_off(b);
         int ko = (int)lround(off * k);
@@ -1370,9 +1386,11 @@ static void prepare(void)
     s_have_comp = false;
     if (s_bgh_frame != s_frame) {                         /* once a frame: last frame's background becomes history */
         s_bgh_frame = s_frame;
-        memmove(s_bgh[1], s_bgh[0], sizeof(s_bgh[0]));
-        memmove(s_bgoph[1], s_bgoph[0], sizeof(s_bgoph[0]));
-        s_bgh_x[1] = s_bgh_x[0]; s_bgh_y[1] = s_bgh_y[0]; s_bgh_gen[1] = s_bgh_gen[0]; s_bgh_ok[1] = s_bgh_ok[0];
+        for (int h = BG_HIST - 1; h > 0; --h) {
+            memcpy(s_bgh[h], s_bgh[h - 1], sizeof(s_bgh[0]));
+            memcpy(s_bgoph[h], s_bgoph[h - 1], sizeof(s_bgoph[0]));
+            s_bgh_x[h] = s_bgh_x[h - 1]; s_bgh_y[h] = s_bgh_y[h - 1]; s_bgh_gen[h] = s_bgh_gen[h - 1]; s_bgh_ok[h] = s_bgh_ok[h - 1];
+        }
         memcpy(s_bgh[0], s_bg, sizeof(s_bg));
         memcpy(s_bgoph[0], s_bgop, sizeof(s_bgop));
         s_bgh_x[0] = s_bg_x; s_bgh_y[0] = s_bg_y; s_bgh_gen[0] = s_bg_gen; s_bgh_ok[0] = s_bg_ok;
@@ -1582,6 +1600,7 @@ static void frame_end(void *ctx)
     glide_frame(s_nband > 0, s_cam_dx, s_cam_dy);
     if (s_nband > 0 && s_cam_band >= 0 && !s_band_jump[s_cam_band]) { s_cum_x += s_cam_dx; s_cum_y += s_cam_dy; }
     else ++s_cum_gen;
+    s_vscroll_age = s_cam_dy ? 0 : s_vscroll_age < 99 ? s_vscroll_age + 1 : 99;
     static bool capture_on;
     if (!capture_on) {
         cyc_render_capture_background(true);   /* whole from the next frame */

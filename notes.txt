@@ -231,3 +231,35 @@ Play test 4 (user video, phone 30 fps): edge fix "maybe a bit better", up still 
    crop (y < crop top or > 239 - crop bottom) is not a split. Up-scroll now exactly
    1.00 px every picture between the ramp (0.03/0.36/0.86) and the brake (0.75..0).
  LESSON: the harness must model the per-line scroll, not only the first band.
+
+Play test 5 (video 2): stutter and motion blur on ladder scrolls FIXED in Gentle and
+Quick (user). "A bit of Nintendo garbled graphics going up" remains: not found in the
+video (phone exposure smear; the white arrow bottom-right is the mouse pointer). The
+offline render of piece 12: 0 pictures with hidden lines, 4 edge rows repeated (last 2
+frames of the brake). Asked the user: where/what, and whether Mesen shows it too (the
+game's own attribute colours at a scrolling edge?). Option if it's the game: a larger
+top/bottom crop during vertical scrolls (ask first).
+Next: Wood Man's leaves, the birds' slowdown, Steady blink, flash softening.
+
+ 8 LEAVES (Wood Man, pieces 75-79): shield leaves = 2x2 of $F5-$F8 (pal 2, flips), the
+   game moves each leaf ~2 px + 8 px ONCE EVERY 4 FRAMES (15 Hz, 0,0,0,8). Fix 1's cap
+   "8 - |step|" left no room for an 8 px step: the 8 px axis went in one frame (hop at
+   15 Hz on a bent path, the 2 px axis spread). Now the next step is assumed equal to this
+   one only for continuous motion (last two steps the same way), else the recent average:
+   the leaf glides continuously along its circle (slight 15 Hz pulse in speed remains).
+   Leaf snaps > 2 px (piece changes flip/tile, drawn as new): 99 -> 120 of 20,427 pictures.
+   Whole session: frozen 23,259 -> 23,075, back 34,019 -> 33,726; "big" 10,183 -> 11,504
+   (+908 in piece 78: the counter's same-tile matching is unreliable for the 4 flipped
+   leaf pieces; checked by path instead, tools/measure/leaves.py). Up-scroll, face, fire
+   unchanged. Harness now prints E big events too.
+
+Play test 6: user's photo marks a faint band along the BOTTOM edge going up; Mesen shows
+it across the whole width, worse: the game's own garbage, also on real hardware.
+ 9 GARBAGE ZONE = 16 LINES: up-scroll rows vs the previous frame shifted 4 px: lines
+   225-231 (visible on a NES) 5-17 wrong px per row, 232-239 (hidden) 30-46. Fix: while
+   the camera band scrolls vertically (and VSCROLL_HOLD 4 frames after), the 8 lines
+   inside each crop edge are unclean too; rows there come from the most recent of 4
+   history frames (BG_HIST 4) where that stage row was clean, even with no offset; else
+   as the game drew it (hidden lines never). Model (tools/measure/render2.py, piece 12):
+   garbage-zone rows on screen 1,924 -> 28 over 252 pictures; bottom edge clean.
+   Beyond the original (Mesen shows the band; we don't).

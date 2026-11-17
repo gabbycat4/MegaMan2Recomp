@@ -113,7 +113,7 @@ int main(int argc,char**argv){
             sp_pics++; double sx=wx-px_, sy=wy-py_;
             if(fabs(sx)<0.01 && fabs(sy)<0.01){ sp_frozen++; if(getenv("GH_EV")) printf("E frozen %ld %d %02x %02x x%d y%d ex%+d ey%+d\n",f,ph,o[1],o[2],o[3],o[0],ex,ey); }
             if(sx*ex<-0.01 || sy*ey<-0.01){ sp_back++; if(getenv("GH_EV")) printf("E back %ld %d %02x %02x x%d y%d ex%+d ey%+d sx%+.2f sy%+.2f\n",f,ph,o[1],o[2],o[3],o[0],ex,ey,sx,sy); }
-            if(fabs(sx)>fabs((double)ex)*0.75+0.6 || fabs(sy)>fabs((double)ey)*0.75+0.6) sp_big++;
+            if(fabs(sx)>fabs((double)ex)*0.75+0.6 || fabs(sy)>fabs((double)ey)*0.75+0.6){ sp_big++; if(getenv("GH_EV")) printf("E big %ld %d %02x %02x x%d y%d ex%+d ey%+d sx%+.2f sy%+.2f\n",f,ph,o[1],o[2],o[3],o[0],ex,ey,sx,sy); }
           }
           cur_x[sl]=wx; cur_y[sl]=wy;
         }
