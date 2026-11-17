@@ -173,6 +173,22 @@ static bool     s_bgh_ok[BG_HIST];
 static long     s_bg_x, s_bg_y, s_bg_gen; static bool s_bg_ok;   /* s_bg's camera */
 static long     s_cum_x, s_cum_y, s_cum_gen;                     /* the camera band's position */
 static long     s_bgh_frame = -1;
+/* ---- colour cycling crossfade (ColourFade) ----
+ * Bubble Man's waterfalls flow by palette cycling: the water's colours step
+ * every ~5 frames (118 changes in 600 frames, no tile changes). Walking past
+ * the harsh white/blue pattern, the eye follows the scenery and the colours
+ * snap 12 times a second ("the waterfalls flash when you move"). Smooth:
+ * after a background palette change, the pictures fade from the previous
+ * frame's background (lined up with the camera) to the new colours over the
+ * time until the next change, so the water flows continuously at the game's
+ * own speed. 0 as the game, 1 smooth (default). */
+static int      s_cfade_saved = 1, s_cfade = 1;
+static uint32_t s_fade_bg[NES_W * NES_H], s_bgmix[NES_W * NES_H];
+static long     s_fade_x, s_fade_y, s_fade_gen, s_fade_start = -99, s_pal_change_prev = -99;
+static int      s_fade_period = 5;
+static bool     s_fade_ok, s_pal_have;
+static uint8_t  s_pal_prev[16];
+static long     s_fade_frame = -1;
 static uint8_t  s_at[NES_W * NES_H];      /* sprite pixel: 1 in front of the background, 2 behind */
 static uint32_t s_spr[NES_W * NES_H];
 static uint32_t s_comp[NES_W * NES_H];
@@ -1323,8 +1339,38 @@ static int floordiv(int a, int k) { return a >= 0 ? a / k : -((-a + k - 1) / k);
 
 /* An in-between picture (or the frame's own, phase 0): every band shifted
  * back by the part of its step still to come, then every sprite over it. */
+/* This picture's background: during a colour crossfade, the previous colours
+ * fading into the new (lined up with the camera), else s_bg itself. */
+static const uint32_t *fade_background(void)
+{
+    if (!s_cfade || !s_fade_ok || s_fade_gen != s_bg_gen || !s_bg_ok) return s_bg;
+    double w = ((double)(s_prepared - s_fade_start) + s_phase) / s_fade_period;   /* share of the new colours */
+    if (w >= 1 || w < 0) return s_bg;
+    long dx = s_bg_x - s_fade_x, dy = s_bg_y - s_fade_y;
+    if (labs(dx) > 64 || labs(dy) > 64) return s_bg;
+    uint32_t wn = (uint32_t)(w * 256 + 0.5), wo = 256 - wn;   /* integer blend: ~0.2 ms a picture */
+    for (int y = 0; y < NES_H; ++y) {
+        long fy = y + dy;
+        const uint32_t *cur = s_bg + y * NES_W;
+        uint32_t *o = s_bgmix + y * NES_W;
+        if (fy < 0 || fy >= NES_H) { memcpy(o, cur, NES_W * sizeof(*o)); continue; }
+        const uint32_t *old = s_fade_bg + fy * NES_W;
+        for (int x = 0; x < NES_W; ++x) {
+            long fx = x + dx;
+            uint32_t b = cur[x];
+            if (fx < 0 || fx >= NES_W || old[fx] == b) { o[x] = b; continue; }
+            uint32_t a = old[fx];
+            uint32_t rb = (((a & 0xFF00FFu) * wo + (b & 0xFF00FFu) * wn) >> 8) & 0xFF00FFu;
+            uint32_t g  = (((a & 0x00FF00u) * wo + (b & 0x00FF00u) * wn) >> 8) & 0x00FF00u;
+            o[x] = (b & 0xFF000000u) | rb | g;
+        }
+    }
+    return s_bgmix;
+}
+
 static void draw_smooth(uint32_t *out, int ow, int oh, int k, Crop c)
 {
+    const uint32_t *bgnow = fade_background();
     int prev_src = -1, prev_ko = 0;
     for (int y = 0; y < oh; ++y) {
         uint32_t *o = out + (size_t)y * (size_t)ow;
@@ -1340,7 +1386,7 @@ static void draw_smooth(uint32_t *out, int ow, int oh, int k, Crop c)
             yn = clampi(yn, s_band[b].start, y1 - 1);
         }
         yn = clampi(yn, 0, NES_H - 1);
-        const uint32_t *bgsrc = s_bg; const uint8_t *opsrc = s_bgop; int srcid = 0;
+        const uint32_t *bgsrc = bgnow; const uint8_t *opsrc = s_bgop; int srcid = 0;
         int clean0 = c.top, clean1 = NES_H - 1 - c.bottom;
         bool vscroll = s_present_rate > 60 && s_vscroll_age < VSCROLL_HOLD;
         if (vscroll) { clean0 += VSCROLL_EDGE; clean1 -= VSCROLL_EDGE; }
@@ -1509,6 +1555,22 @@ static void prepare(void)
     }
     if (s_unlimit || smooth) s_have_comp = compose(s_unlimit ? s_order : 0);
     if (s_have_comp) { s_bg_x = s_cum_x; s_bg_y = s_cum_y; s_bg_gen = s_cum_gen; s_bg_ok = true; }
+    if (s_have_comp && s_fade_frame != s_frame) {          /* once a frame: did the background's colours change? */
+        s_fade_frame = s_frame;
+        uint8_t pal[16];
+        for (int i = 0; i < 16; ++i) pal[i] = (i & 3) ? cyc_render_palette(i) & 0x3F : 0;   /* not the backdrop (flashes) */
+        bool changed = s_pal_have && memcmp(pal, s_pal_prev, sizeof(pal)) != 0;
+        memcpy(s_pal_prev, pal, sizeof(pal));
+        s_pal_have = true;
+        if (changed && s_bgh_ok[0] && s_bgh_gen[0] == s_bg_gen) {
+            memcpy(s_fade_bg, s_bgh[0], sizeof(s_fade_bg));
+            s_fade_x = s_bgh_x[0]; s_fade_y = s_bgh_y[0]; s_fade_gen = s_bg_gen; s_fade_ok = true;
+            long gap = s_frame - s_pal_change_prev;
+            s_fade_period = gap >= 2 && gap <= 8 ? (int)gap : s_fade_period;
+            s_fade_start = s_frame;
+        }
+        if (changed) s_pal_change_prev = s_frame;
+    }
     if (s_have_comp && smooth) snapshot_sprites();
 }
 
@@ -1648,6 +1710,7 @@ static void load_setting(void *ctx, const char *key, const char *value)
     else if (!strcmp(key, "ScreenShake"))    s_shake = s_shake_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "CameraEasing"))   s_ease = s_ease_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "FlashSoften"))    s_flash = s_flash_saved = clampi(v, 0, FLASH_MODES - 1);
+    else if (!strcmp(key, "ColourFade"))     s_cfade = s_cfade_saved = clampi(v, 0, 1);
     s_crop = s_crop_saved;
 }
 
@@ -1668,6 +1731,7 @@ static void save_settings(void *ctx, FILE *f)
     fprintf(f, "ScreenShake = %d\n", s_shake_saved);
     fprintf(f, "CameraEasing = %d\n", s_ease_saved);
     fprintf(f, "FlashSoften = %d\n", s_flash_saved);
+    fprintf(f, "ColourFade = %d\n", s_cfade_saved);
 }
 
 static void power_on(void *ctx)
@@ -1786,6 +1850,7 @@ static const int RATE_VALUES[] = { 0, 120, 180, 240 };
 static const char *const ORDER_CHOICES[] = { "Game's order", "Lower on screen in front" };
 static const char *const EASE_CHOICES[] = { "Quick", "Gentle" };
 static const char *const FLASH_CHOICES[] = { "As the game", "Soft", "Steady glow", "No flash" };
+static const char *const CFADE_CHOICES[] = { "As the game", "Smooth" };
 static const char *const CROP_CHOICES[] = { "Off", "Standard", "More", "Custom (config.ini)" };
 static const Crop CROP_PRESETS[] = { { 0, 0, 0, 0 }, { 8, 8, 8, 8 }, { 12, 12, 12, 12 } };
 
@@ -1816,6 +1881,11 @@ static const RecompRuntimeUiItem s_menu[] = {
       "Steady glow: a gentle constant brightening instead of blinking. Soft: the flashes at a third. "
       "No flash: none. Only the backdrop changes, never Mega Man, the enemies or the scenery.",
       RECOMP_RUNTIME_UI_CHOICE, 0, FLASH_MODES - 1, 1, FLASH_CHOICES, FLASH_MODES, NULL },
+    { "mm2.cfade", "Smooth motion", "Colour cycling",
+      "Bubble Man's waterfalls (and other flowing colours) step their colours about 12 times a second. "
+      "Smooth: each step fades into the next, so the water flows evenly at the game's own speed. "
+      "Needs 120/180/240 pictures per second.",
+      RECOMP_RUNTIME_UI_CHOICE, 0, 1, 1, CFADE_CHOICES, 2, NULL },
     { "mm2.shake", "Picture", "Screen shake",
       "Some bosses shake the whole screen when they land or are hit. Off: the scenery holds still "
       "(the characters are never shaken by the game). On: as the game.",
@@ -1858,6 +1928,7 @@ static int menu_get(void *ctx, const RecompRuntimeUiItem *it, int *out)
     else if (key_is(it, "mm2.thread")) *out = s_thread;
     else if (key_is(it, "mm2.shake")) *out = s_shake;
     else if (key_is(it, "mm2.flash")) *out = s_flash;
+    else if (key_is(it, "mm2.cfade")) *out = s_cfade;
     else if (key_is(it, "mm2.order")) *out = s_order;
     else if (key_is(it, "mm2.crop")) *out = crop_preset();
     else return 0;
@@ -1879,6 +1950,7 @@ static int menu_set(void *ctx, const RecompRuntimeUiItem *it, int v)
     else if (key_is(it, "mm2.thread")) s_thread = s_thread_saved = v != 0;
     else if (key_is(it, "mm2.shake")) { s_shake = s_shake_saved = v != 0; s_prepared = -1; }
     else if (key_is(it, "mm2.flash")) { s_flash = s_flash_saved = clampi(v, 0, FLASH_MODES - 1); s_prepared = -1; }
+    else if (key_is(it, "mm2.cfade")) s_cfade = s_cfade_saved = clampi(v, 0, 1);
     else if (key_is(it, "mm2.order")) { s_order = s_order_saved = clampi(v, 0, 1); s_prepared = -1; }
     else if (key_is(it, "mm2.crop")) {
         if (v < 0 || v > 2) return 0;              /* Custom: edit config.ini */

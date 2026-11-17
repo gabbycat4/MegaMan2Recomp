@@ -304,3 +304,22 @@ Play test 8 (session 052936 -> replay 053613, 29 pieces): flash glow "great".
     152 -> 144; whole session slightly better on every count.
  (Wood Man's first-test session numbers unchanged for fire 6.8%/3.7%, leaves 120.)
 Next: Steady blink.
+
+User decision (2026-11-17): Steady blink NOT added ("beyond perfect"). Testing Bubble Man's
+water (slowdown) and Wily 5 / Wily Machine 2 slowdown next; then defaults + release.
+
+Play test 9 (Bubble Man, Air Man; replay 055924, pacing_air.log of session 060347):
+ AIR MAN FPS 126: pacing log frames 900-4300 (= Air Man's Goblin area, from the session's
+   checkpoint pictures) - emu+ib p90 16-18 ms on alternate frames, 75-84% of frames
+   missing in-between pictures; "draw+hold" 4.4 ms is mostly the steady-picture HOLD
+   (cyc_sdl.c), not drawing. Cause: code not yet compiled: the replay of 055924 found
+   428 new addresses (Bubble Man underwater pieces 13-27: up to 137,000 interpreted
+   instructions a piece) -> seeds 16,506 -> 16,934; the pacing session itself not yet
+   harvested. Fix = harvest + rebuild (then re-check FPS).
+ 12 WATERFALL "flash when you move": palette cycling, entries 13-15 change every 5 frames
+   (118 per 600), no CHR changes. Colour cycling crossfade (ColourFade, menu Smooth motion
+   -> "Colour cycling", default Smooth): on a background palette change (entries 1-15,
+   not the backdrop), the previous frame's background (history, lined up with the
+   camera) fades into the new colours over the gap between changes (5 frames).
+   fade_background(): integer blend into s_bgmix, 0.13 ms a picture worst case.
+   Untested in a window.
