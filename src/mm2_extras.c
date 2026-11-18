@@ -189,6 +189,33 @@ static int      s_fade_period = 5;
 static bool     s_fade_ok, s_pal_have;
 static uint8_t  s_pal_prev[16];
 static long     s_fade_frame = -1;
+/* ---- flowing colours (FlowingColours) ----
+ * The same waterfalls: palette 3 rotates $11/$20/$21 (blue, white, light
+ * blue) through its three entries, so a band of bright white runs down the
+ * water ("it's the harsh white"). Measured per frame at the frame's end: an
+ * entry that keeps changing in small steps (1-6 background entries at once,
+ * not a flash or a new screen) at least 3 times in 90 frames is flowing
+ * (Air Man's clouds: palette 0 entries 1-2 cycle $21/$31/$30 every 17 frames).
+ * Calm: its colours are pulled 70% toward the average of the colours it
+ * cycles through - the flow stays, the white is gone. Still: the same soft
+ * colours, held at the frame the flow was first seen: the water stands still.
+ * The background's pixels are told apart by their palette entry (nametable,
+ * attribute and pattern at each line's scroll), never by colour: the same
+ * white elsewhere on the screen stays white. Never in the self-check. */
+enum { FLOW_GAME, FLOW_CALM, FLOW_STILL, FLOW_MODES };
+enum { FLOW_HOLD = 180, FLOW_WINDOW = 90, FLOW_MIN_CHANGES = 3, FLOW_MAX_STEP = 6, FLOW_CALM_PCT = 70 };
+static int      s_flow_saved = FLOW_CALM, s_flow = FLOW_CALM;
+static long     s_flow_frame = -1;
+static uint8_t  s_flow_last[16];
+static bool     s_flow_have;
+static long     s_flow_when[16][FLOW_MIN_CHANGES];   /* the entry's last changes (frames) */
+static uint8_t  s_flow_seen[16][8]; static int s_flow_nseen[16];   /* values it cycled through */
+static bool     s_flowing[16], s_flow_any;
+static uint8_t  s_flow_ref[16]; static bool s_flow_ref_ok;          /* Still: the frame first seen */
+static uint32_t s_flow_col[16];
+static int      s_flow_hold[16];                                   /* frames it stays flowing without a change */
+static int      s_flow_stage;                                      /* frames since the energy bar was seen, counting down */
+static bool energy_bar(const uint8_t *o);
 static uint8_t  s_at[NES_W * NES_H];      /* sprite pixel: 1 in front of the background, 2 behind */
 static uint32_t s_spr[NES_W * NES_H];
 static uint32_t s_comp[NES_W * NES_H];
@@ -375,6 +402,110 @@ static void flash_frame_soften(void)
         if (!s_bgop[i]) s_bg[i] = col;
 }
 
+static void flow_measure(void)
+{
+    uint8_t pal[16];
+    for (int i = 0; i < 16; ++i) pal[i] = (i & 3) ? cyc_render_palette(i) & 0x3F : 0;
+    int changed = 0;
+    if (s_flow_have) for (int i = 1; i < 16; ++i) changed += pal[i] != s_flow_last[i];
+    if (changed > FLOW_MAX_STEP) {                         /* a new screen or a flash: start over */
+        memset(s_flow_when, 0, sizeof(s_flow_when)); memset(s_flow_nseen, 0, sizeof(s_flow_nseen)); memset(s_flow_hold, 0, sizeof(s_flow_hold));
+        s_flow_ref_ok = false;
+    } else if (changed) {
+        for (int i = 1; i < 16; ++i) {
+            if (!(i & 3) || pal[i] == s_flow_last[i]) continue;
+            memmove(s_flow_when[i] + 1, s_flow_when[i], (FLOW_MIN_CHANGES - 1) * sizeof(long));
+            s_flow_when[i][0] = s_frame;
+            bool known = false;
+            for (int k = 0; k < s_flow_nseen[i]; ++k) known |= s_flow_seen[i][k] == pal[i];
+            if (!known) {
+                if (s_flow_nseen[i] < 8) s_flow_seen[i][s_flow_nseen[i]++] = pal[i];
+                else { memmove(s_flow_seen[i], s_flow_seen[i] + 1, 7); s_flow_seen[i][7] = pal[i]; }
+            }
+            bool k0 = false;                               /* the value it left */
+            for (int k = 0; k < s_flow_nseen[i]; ++k) k0 |= s_flow_seen[i][k] == s_flow_last[i];
+            if (!k0 && s_flow_nseen[i] < 8) s_flow_seen[i][s_flow_nseen[i]++] = s_flow_last[i];
+        }
+    }
+    /* Only in a stage (Mega Man's energy bar on screen): the stage select's
+     * blinking frame and the title's colours stay as the game shows them. */
+    bool stage = false;
+    const uint8_t *oam = cyc_render_oam();
+    for (int k = 0; k < 64 && !stage; ++k) stage = oam[k * 4] < 0xEF && energy_bar(oam + k * 4);
+    if (stage) s_flow_stage = 30; else if (s_flow_stage > 0) --s_flow_stage;   /* the bar blinks off for a frame now and then */
+    s_flow_any = false;
+    for (int i = 0; i < 16; ++i) {
+        long oldest = s_flow_when[i][FLOW_MIN_CHANGES - 1];
+        bool now = (i & 3) && oldest > 0 && s_frame - oldest <= FLOW_WINDOW && s_flow_nseen[i] >= 2;
+        /* Once flowing, it stays flowing until it has not changed for 3 s: Air
+         * Man's clouds change their inner colour only every 51 frames, and
+         * letting go between showed it raw for a moment ("out of sync"). */
+        if (now) s_flow_hold[i] = FLOW_HOLD;
+        else if (s_flow_hold[i] > 0 && s_flow_when[i][0] && s_frame - s_flow_when[i][0] > FLOW_HOLD) s_flow_hold[i] = 0;
+        s_flowing[i] = s_flow_stage > 0 && (now || s_flow_hold[i] > 0);
+    }
+    for (int p = 0; p < 4; ++p) {                          /* a palette flows as one: its other changing colours too */
+        bool any = s_flowing[p * 4 + 1] || s_flowing[p * 4 + 2] || s_flowing[p * 4 + 3];
+        for (int v = 1; v < 4 && any; ++v) if (s_flow_nseen[p * 4 + v] >= 2) s_flowing[p * 4 + v] = true;
+    }
+    for (int i = 0; i < 16; ++i) s_flow_any |= s_flowing[i];
+    for (int i = 0; i < 16; ++i)                           /* a colour that stopped changing forgets its cycle */
+        if (!s_flowing[i] && s_flow_when[i][0] && s_frame - s_flow_when[i][0] > FLOW_HOLD) s_flow_nseen[i] = 0;
+    if (!s_flow_any) s_flow_ref_ok = false;
+    else if (!s_flow_ref_ok) { memcpy(s_flow_ref, pal, sizeof(pal)); s_flow_ref_ok = true; }
+    memcpy(s_flow_last, pal, sizeof(pal));
+    s_flow_have = true;
+    for (int i = 0; i < 16; ++i) {
+        if (!s_flowing[i]) continue;
+        unsigned r = 0, g = 0, b = 0;
+        for (int k = 0; k < s_flow_nseen[i]; ++k) {
+            uint32_t c = cyc_render_color_value(s_flow_seen[i][k]);
+            r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255;
+        }
+        int n = s_flow_nseen[i];
+        if (n < 1) { s_flowing[i] = false; continue; }
+        uint32_t avg = 0xFF000000u | ((r / n) << 16) | ((g / n) << 8) | (b / n);
+        uint8_t now = s_flow == FLOW_STILL ? s_flow_ref[i] : pal[i];   /* Still: the colours first seen, held */
+        s_flow_col[i] = mix_argb(cyc_render_color_value(now), avg, FLOW_CALM_PCT / 100.0);
+    }
+}
+
+/* Recolour the flowing entries' background pixels in s_bg. */
+static void flow_recolour(void)
+{
+    for (int y = 0; y < NES_H; ++y) {
+        uint8_t mask = cyc_render_line_mask(y);
+        if (!(mask & 0x08)) continue;
+        int sx = cyc_render_line_scroll_x(y), sy = cyc_render_line_scroll_y(y);
+        uint16_t table = cyc_render_line_bg_table(y);
+        int ny = sy >= 240 ? 1 : 0, ty = sy % 240, row = ty / 8, fy = ty & 7;
+        uint32_t *out = s_bg + y * NES_W;
+        const uint8_t *op = s_bgop + y * NES_W;
+        int x = 0;
+        while (x < NES_W) {
+            int wx = (sx + x) & 511, nx = wx >> 8, col = (wx & 255) >> 3, fx = wx & 7;
+            uint16_t base = (uint16_t)(0x2000 + (ny << 11) + (nx << 10));
+            uint8_t tile = cyc_render_nametable((uint16_t)(base + row * 32 + col));
+            uint8_t attr = cyc_render_nametable((uint16_t)(base + 0x3C0 + (row >> 2) * 8 + (col >> 2)));
+            int palno = (attr >> (((row & 2) << 1) | (col & 2))) & 3;
+            int span = 8 - fx;
+            bool any = s_flowing[palno * 4 + 1] || s_flowing[palno * 4 + 2] || s_flowing[palno * 4 + 3];
+            if (any) {
+                uint16_t pt = (uint16_t)(table + tile * 16 + fy);
+                uint8_t lo = cyc_render_chr(pt), hi = cyc_render_chr((uint16_t)(pt + 8));
+                for (int c = 0; c < span && x + c < NES_W; ++c) {
+                    int px = x + c;
+                    if (!op[px] || (px < 8 && !(mask & 0x02))) continue;
+                    int bit = 7 - (fx + c);
+                    int v = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                    if (v && s_flowing[palno * 4 + v]) out[px] = s_flow_col[palno * 4 + v];
+                }
+            }
+            x += span;
+        }
+    }
+}
+
 /* Background + every sprite into s_comp, sprites in the given order
  * (0 the game's, 1 lower in front). False if the background capture is
  * not ready yet (the first frame, or right after loading a state). */
@@ -382,6 +513,7 @@ static bool compose(int order)
 {
     if (!cyc_render_background(s_bg)) return false;
     memcpy(s_bgop, cyc_frame_bg_opaque(), sizeof(s_bgop));
+    if (!s_checking && s_flow != FLOW_GAME && s_flow_any) flow_recolour();
     flash_frame_soften();
     sprite_order(order);
     sprite_layer();
@@ -1624,6 +1756,7 @@ static void prepare_work(void)
         s_bg_ok = false;
     }
     if (!grab_native()) { ++s_pf_why[1]; return; }
+    if (s_flow_frame != s_frame) { s_flow_frame = s_frame; flow_measure(); }   /* once a frame */
     { int nb = count_bands(); s_pf_bands += nb; if (nb >= CINEMA_BANDS) { ++s_pf_why[2]; return; } }   /* cinema: as the NES drew it */
     bool smooth = (s_present_rate > 60 && s_nband > 0) || shake_active();
     /* Ninja Gaiden's cinema scenes are letterboxed (few bands) but switch the
@@ -1632,14 +1765,15 @@ static void prepare_work(void)
      * self-check (the game's order must reproduce the NES picture on lines
      * with 8 sprites or fewer) catches it; 0 mismatches on every Stage 1-1
      * frame of the route. On a mismatch, show the NES's picture for 30 frames. */
-    if (s_unlimit || smooth) {
+    bool flow = s_flow != FLOW_GAME && s_flow_any;
+    if (s_unlimit || smooth || flow) {
         int lines, bad = sprite_check(&lines);
         s_prepared = s_frame;   /* sprite_check marks s_comp as stale; this frame is still being prepared */
         if (bad > 0) { s_midchr_hold = MIDCHR_HOLD; s_pf_bad += bad; }
         else if (s_midchr_hold > 0) --s_midchr_hold;
         if (s_midchr_hold > 0) { ++s_pf_why[3]; return; }
     }
-    if (s_unlimit || smooth) s_have_comp = compose(s_unlimit ? s_order : 0);
+    if (s_unlimit || smooth || flow) s_have_comp = compose(s_unlimit ? s_order : 0);
     s_pf_why[!s_have_comp ? 4 : !smooth ? 5 : 0]++;
     if (s_have_comp) { s_bg_x = s_cum_x; s_bg_y = s_cum_y; s_bg_gen = s_cum_gen; s_bg_ok = true; }
     if (s_have_comp && s_fade_frame != s_frame) {          /* once a frame: did the background's colours change? */
@@ -1853,6 +1987,7 @@ static void load_setting(void *ctx, const char *key, const char *value)
     else if (!strcmp(key, "CameraEasing"))   s_ease = s_ease_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "FlashSoften"))    s_flash = s_flash_saved = clampi(v, 0, FLASH_MODES - 1);
     else if (!strcmp(key, "ColourFade"))     s_cfade = s_cfade_saved = clampi(v, 0, 1);
+    else if (!strcmp(key, "FlowingColours")) s_flow = s_flow_saved = clampi(v, 0, FLOW_MODES - 1);
     s_crop = s_crop_saved;
 }
 
@@ -1874,6 +2009,7 @@ static void save_settings(void *ctx, FILE *f)
     fprintf(f, "CameraEasing = %d\n", s_ease_saved);
     fprintf(f, "FlashSoften = %d\n", s_flash_saved);
     fprintf(f, "ColourFade = %d\n", s_cfade_saved);
+    fprintf(f, "FlowingColours = %d\n", s_flow_saved);
 }
 
 static void power_on(void *ctx)
@@ -1937,7 +2073,7 @@ static const CycHostOption s_options[] = {
     { "--emu-thread",      true, "0|1: next frame on a second core during in-between pictures" },
     { "--char-glide",      true, "0|1: characters glide between frames (with --present-rate)" },
     { "--steady-shots",    true, "0|1: shots the game blinks are drawn every frame (with --char-glide)" },
-    { "--camera-easing",   true, "0|1|2: Quick / Gentle / Softest starts and stops of the scenery" },
+    { "--camera-easing",   true, "0|1: Quick / Gentle starts and stops of the scenery" },
     { "--plain",           true, "0|1: 1 shows the engine's own picture (no crop, no redraw), for comparing" },
 };
 
@@ -1993,6 +2129,7 @@ static const char *const ORDER_CHOICES[] = { "Game's order", "Lower on screen in
 static const char *const EASE_CHOICES[] = { "Quick", "Gentle" };
 static const char *const FLASH_CHOICES[] = { "As the game", "Soft", "Steady glow", "No flash" };
 static const char *const CFADE_CHOICES[] = { "As the game", "Smooth" };
+static const char *const FLOW_CHOICES[] = { "As the game", "Calm", "Still" };
 static const char *const CROP_CHOICES[] = { "Off", "Standard", "More", "Custom (config.ini)" };
 static const Crop CROP_PRESETS[] = { { 0, 0, 0, 0 }, { 8, 8, 8, 8 }, { 12, 12, 12, 12 } };
 
@@ -2023,9 +2160,14 @@ static const RecompRuntimeUiItem s_menu[] = {
       "Steady glow: a gentle constant brightening instead of blinking. Soft: the flashes at a third. "
       "No flash: none. Only the backdrop changes, never Mega Man, the enemies or the scenery.",
       RECOMP_RUNTIME_UI_CHOICE, 0, FLASH_MODES - 1, 1, FLASH_CHOICES, FLASH_MODES, NULL },
+    { "mm2.flow", "Picture", "Water & clouds",
+      "Waterfalls (Bubble Man) and shimmering clouds (Air Man) cycle bright white through their colours. "
+      "Calm: they keep moving in soft, close colours, without the bright white. "
+      "Still: the same soft colours, held still. Only the water and clouds change, nothing else on the screen.",
+      RECOMP_RUNTIME_UI_CHOICE, 0, FLOW_MODES - 1, 1, FLOW_CHOICES, FLOW_MODES, NULL },
     { "mm2.cfade", "Smooth motion", "Colour cycling",
-      "Bubble Man's waterfalls (and other flowing colours) step their colours about 12 times a second. "
-      "Smooth: each step fades into the next, so the water flows evenly at the game's own speed. "
+      "Colours the game cycles (water, clouds) change in sudden steps. "
+      "Smooth: each step fades into the next. Works together with Picture: Water & clouds. "
       "Needs 120/180/240 pictures per second.",
       RECOMP_RUNTIME_UI_CHOICE, 0, 1, 1, CFADE_CHOICES, 2, NULL },
     { "mm2.shake", "Picture", "Screen shake",
@@ -2071,6 +2213,7 @@ static int menu_get(void *ctx, const RecompRuntimeUiItem *it, int *out)
     else if (key_is(it, "mm2.shake")) *out = s_shake;
     else if (key_is(it, "mm2.flash")) *out = s_flash;
     else if (key_is(it, "mm2.cfade")) *out = s_cfade;
+    else if (key_is(it, "mm2.flow")) *out = s_flow;
     else if (key_is(it, "mm2.order")) *out = s_order;
     else if (key_is(it, "mm2.crop")) *out = crop_preset();
     else return 0;
@@ -2093,6 +2236,7 @@ static int menu_set(void *ctx, const RecompRuntimeUiItem *it, int v)
     else if (key_is(it, "mm2.shake")) { s_shake = s_shake_saved = v != 0; s_prepared = -1; }
     else if (key_is(it, "mm2.flash")) { s_flash = s_flash_saved = clampi(v, 0, FLASH_MODES - 1); s_prepared = -1; }
     else if (key_is(it, "mm2.cfade")) s_cfade = s_cfade_saved = clampi(v, 0, 1);
+    else if (key_is(it, "mm2.flow")) { s_flow = s_flow_saved = clampi(v, 0, FLOW_MODES - 1); s_prepared = -1; }
     else if (key_is(it, "mm2.order")) { s_order = s_order_saved = clampi(v, 0, 1); s_prepared = -1; }
     else if (key_is(it, "mm2.crop")) {
         if (v < 0 || v > 2) return 0;              /* Custom: edit config.ini */

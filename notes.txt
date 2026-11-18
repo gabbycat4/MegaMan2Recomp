@@ -368,3 +368,23 @@ Play test 11 (2026-11-17 morning; perf3/perf4.log, pacing_select.log, pacing_sel
    3. Fix the push (user to run git push in ~/Projects/nesrecomp and report the message),
       then pin the submodule in the game (git add nesrecomp).
    4. Waterfall "Calm"/"Still" option (user: "it's the harsh white"), then Phase 7-9.
+
+Play test 12 prep (2026-11-18): pinned run + ib fix: 3.98 pictures/frame, 0 emulation spikes at the
+ stage select; CYC_PIN=0 worse (3.69, 85 spikes) -> pinning was NOT the cause; keep it. Engine
+ 9aa99fb (rebased, pushed), game pinned at 9a7d7bb.
+WATERFALLS option (FlowingColours, menu Picture -> "Water & clouds": As the game / Calm (default) / Still).
+ Measured (tools: ~/work/flowsim.py over the ppu logs): Bubble Man palette 3 rotates $11/$20/$21
+ every 5 frames; another stage rotates $31/$31/$0F in palette 3; Air Man palette 0 entry 1 cycles
+ $21/$31/$30; the stage select / title change entries 1/5/6 ($00/$10/$0F, $20/$10/$30).
+ Flowing = an entry changing >= 3 times in 40 frames in small steps (1-6 entries at once), only
+ while Mega Man's energy bar is on screen (30-frame hold) - so the stage select cursor and title
+ are untouched. Pixels found by palette entry (nametable + attribute + pattern at each line's
+ scroll, flow_recolour), never by colour. Calm: colour 70% toward the cycle's average. Still: the
+ colours at first detection, also 70% toward the average, held. Never in the self-check. At 60
+ pictures/s the redraw (with the self-check) also runs while flowing so the option works there.
+ User test: Calm/Still perfect on Bubble Man; Air Man clouds unchanged (their 17-frame steps missed the
+ 40-frame window) -> window 90 (sim: Air Man flowing continuously). Label "Water & clouds".
+ Clouds still moved with Still ("out of sync, blurry edges"): Air Man palette 0 ping-pongs entry 1
+ (30,31,21,31) every 17 frames but entry 2 (30,31) only in pairs 51 frames apart -> entry 2 dropped out
+ of "flowing" and back 69 times in 2400 frames (raw/calm inner ring). Fix: 180-frame hold once flowing,
+ and a palette flows as one (its other changing entries join). Sim: entries 1+2 flowing continuously.
