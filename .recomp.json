@@ -1,0 +1,9 @@
+{
+  "$schema": "https://recomp.fyi",
+  "game": "Mega Man 2",
+  "system": "NES",
+  "type": "recomp",
+  "status": "complete",
+  "targets": ["Windows", "Linux"],
+  "toolchain": "Nesrecomp"
+}
