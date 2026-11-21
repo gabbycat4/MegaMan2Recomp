@@ -1,5 +1,5 @@
 {
-  "$schema": "https://recomp.fyi",
+  "$schema": "https://recomp.fyi/schema/v1.json",
   "game": "Mega Man 2",
   "system": "NES",
   "type": "recomp",
