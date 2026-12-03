@@ -5,11 +5,15 @@ gentle on the eyes. **You need your own dump of Mega Man 2 (USA)**: this
 download contains no game data. The game asks for your ROM the first time it
 starts and checks that it is the right one.
 
-### New in v2.1.0
+### New in v2.1 (v2.1.2: the TV is the clock - smooth 60 on plasma TVs and CRTs)
 - **Screen switch for plasma TVs and CRTs.** Menu: *Smooth motion -> Screen*.
   *60 Hz TV (plasma, CRT)* plays at the NES's own 60 with VSync on and
   whole-pixel scaling, paced at the TV's exact rate so no frame is skipped.
-  *High-refresh monitor (240)* is the smooth 240 setup. The README explains
+  *High-refresh monitor (240)* is the smooth 240 setup. **Even scrolling at 60**
+  (on) moves the scenery evenly at 60 too, instead of the NES's uneven 1- and
+  2-pixel jumps that stutter on a plasma. On XFCE, turn off the desktop
+  compositor (Window Manager Tweaks -> Compositor), or the TV mode stutters.
+  The README explains
   the difference. Runs fine on older PCs (an i5-4570 with a 2 GB Radeon).
 
 ### What's new since v1.0.0

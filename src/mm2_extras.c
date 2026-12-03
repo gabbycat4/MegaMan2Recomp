@@ -110,7 +110,7 @@ static Crop s_crop_saved = MM2_DEFAULT_CROP, s_crop = MM2_DEFAULT_CROP;
 static int  s_unlimit_saved = 1, s_unlimit = 1;
 static int  s_order_saved = 1, s_order = 1;
 static int  s_scale_saved = 4, s_scale = 4;
-static int  s_rate_saved, s_present_rate;          /* 0: 60 pictures a second */
+static int  s_rate_saved;                          /* s_present_rate: 0 = 60 pictures a second */
 static int  s_glide_saved = 1, s_glide = 1;
 static int  s_thread_saved = 1, s_thread = 1;
 /* Screen (menu Smooth motion -> Screen, config ScreenType, Dec 3): one switch
@@ -123,6 +123,14 @@ static int  s_thread_saved = 1, s_thread = 1;
  * continue screen) stay on either way. */
 enum { SCREEN_MONITOR, SCREEN_TV, SCREEN_MODES };
 static int  s_screen_saved = SCREEN_MONITOR, s_screen = SCREEN_MONITOR;
+/* Even scrolling at 60 (config Even60, default 1, Dec 3): the eased camera and
+ * the character glide also at 60 pictures a second, one picture per frame at
+ * the eased position (a quarter-pixel grid at the 4x picture). On a plasma
+ * the NES's own 1,1,2,1,1,2 px steps (Mega Man's 1.375 px walk) read as an
+ * uneven, stuttering background; this moves it 1.375 px every frame. */
+static int  s_even60_saved = 1, s_even60 = 1;
+static int  s_present_rate;
+static bool smooth_rate(void) { return s_present_rate > 60 || s_even60; }
 #if defined(__GNUC__)
 /* the window's settings (cyc_sdl.c); absent in builds without a window */
 extern void cyc_host_display_set(int vsync, int integer_scale, int linear_filter) __attribute__((weak));
@@ -1606,7 +1614,7 @@ static void snapshot_sprites(void)
 static void sprite_glide_offset(int slot, double phase, double *gx, double *gy)
 {
     *gx = *gy = 0;
-    if (!(s_glide && s_present_rate > 60)) return;
+    if (!(s_glide && smooth_rate())) return;
     if (energy_bar(s_snap_oam + slot * 4)) return;   /* fixed on screen */
     {   /* On a band other than the camera's (the status bar: the item box's
          * icon is a sprite): fixed on that band, never glided. The game
@@ -1715,7 +1723,7 @@ static void draw_smooth(uint32_t *out, int ow, int oh, int k, Crop c)
         int b = s_line_band[yo];
         /* up/down: the row shows the band's line koy/k above it (trailing
          * the camera, at most 8 px: under the edge crop), kept inside the band */
-        int koy = s_present_rate > 60 && b >= 0 ? (int)lround(band_offset_y(b, s_phase) * k) : 0;
+        int koy = smooth_rate() && b >= 0 ? (int)lround(band_offset_y(b, s_phase) * k) : 0;
         int yn = floordiv(c.top * k + y - koy, k);
         if (b >= 0) {
             int y1 = b + 1 < s_nband ? s_band[b + 1].start : NES_H;
@@ -1724,7 +1732,7 @@ static void draw_smooth(uint32_t *out, int ow, int oh, int k, Crop c)
         yn = clampi(yn, 0, NES_H - 1);
         const uint32_t *bgsrc = bgnow; const uint8_t *opsrc = s_bgop; int srcid = 0;
         int clean0 = c.top, clean1 = NES_H - 1 - c.bottom;
-        bool vscroll = s_present_rate > 60 && s_vscroll_age < VSCROLL_HOLD;
+        bool vscroll = smooth_rate() && s_vscroll_age < VSCROLL_HOLD;
         if (vscroll) { clean0 += VSCROLL_EDGE; clean1 -= VSCROLL_EDGE; }
         if ((koy || vscroll) && b >= 0 && b == s_cam_band && (yn < clean0 || yn > clean1)) {
             /* a hidden edge line: the same stage row from the last frames */
@@ -1738,7 +1746,7 @@ static void draw_smooth(uint32_t *out, int ow, int oh, int k, Crop c)
             }
             if (!found) yn = clampi(yn, c.top, NES_H - 1 - c.bottom);   /* else as the game drew it, never a hidden line */
         }
-        double off = (s_present_rate > 60 ? band_offset(b, s_phase) : 0) + shake_off(b);
+        double off = (smooth_rate() ? band_offset(b, s_phase) : 0) + shake_off(b);
         int ko = (int)lround(off * k);
         if (y && yn + srcid * 1000 == prev_src && ko == prev_ko) {   /* the same as the row above */
             memcpy(o, o - ow, (size_t)ow * sizeof(*o));
@@ -1801,7 +1809,7 @@ static void draw_smooth(uint32_t *out, int ow, int oh, int k, Crop c)
         }
     }
     /* steady shots: behind every sprite of the frame (drawn last, s_taken) */
-    for (int i = 0; s_shots && s_glide && s_present_rate > 60 && i < s_nshot; ++i) {
+    for (int i = 0; s_shots && s_glide && smooth_rate() && i < s_nshot; ++i) {
         const SteadyShot *sh = &s_shot[i];
         uint8_t ob[4] = { (uint8_t)sh->y, sh->tile, sh->attr, 0 };
         const uint8_t *o = ob;
@@ -1893,7 +1901,7 @@ static void prepare_work(void)
     if (!grab_native()) { ++s_pf_why[1]; return; }
     if (s_flow_frame != s_frame) { s_flow_frame = s_frame; flow_measure(); }   /* once a frame */
     { int nb = count_bands(); s_pf_bands += nb; if (nb >= CINEMA_BANDS) { ++s_pf_why[2]; return; } }   /* cinema: as the NES drew it */
-    bool smooth = (s_present_rate > 60 && s_nband > 0) || shake_active();
+    bool smooth = (smooth_rate() && s_nband > 0) || shake_active();
     /* Ninja Gaiden's cinema scenes are letterboxed (few bands) but switch the
      * sprites' CHR bank mid-frame (picture sprites, then the text's font): a
      * redraw from the frame-end CHR shows font tiles over the picture. The
@@ -1944,7 +1952,7 @@ static const uint32_t *present(void *ctx, int *width, int *height)
     Crop c = s_crop;
     int ow = (NES_W - c.left - c.right) * k, oh = (NES_H - c.top - c.bottom) * k;
     if (ow <= 0 || oh <= 0) return NULL;
-    if (s_have_comp && ((s_present_rate > 60 && s_nband > 0) || shake_active())) {
+    if (s_have_comp && ((smooth_rate() && s_nband > 0) || shake_active())) {
         double t0 = s_perf ? now_ms() : 0;
         draw_smooth(s_big, ow, oh, k, c);
         s_big_drawn = true;
@@ -2096,14 +2104,14 @@ static void ly_build(void)
 {
     s_ly_ok = false;
     ++s_ly_ver;
-    s_ly_smooth = s_have_comp && ((s_present_rate > 60 && s_nband > 0) || shake_active());
+    s_ly_smooth = s_have_comp && ((smooth_rate() && s_nband > 0) || shake_active());
     if (!s_ly_smooth) {
         const uint32_t *src = s_have_comp ? s_comp : s_native;
         for (int i = 0; i < NES_W * NES_H; ++i) s_ly_pic[i] = src[i] | 0xFF000000u;
         s_ly_ok = true;
         return;
     }
-    if (s_shots && s_glide && s_present_rate > 60 && s_nshot > 0) return;
+    if (s_shots && s_glide && smooth_rate() && s_nshot > 0) return;
     Crop c = s_crop;
     s_ly_nrun = 0;
     for (int y = c.top; y <= NES_H - 1 - c.bottom; ++y) {
@@ -2194,7 +2202,7 @@ static void ly_build(void)
     ly_fill(s_ly_bg, s_ly_nbehind ? s_ly_bgo : NULL, s_bg, s_bgop);
     s_ly_bgsrc = s_bg;
     s_ly_bgver = s_ly_ver;
-    bool want = s_present_rate > 60 && s_cam_band >= 0 &&
+    bool want = smooth_rate() && s_cam_band >= 0 &&
                 (s_vscroll_age < VSCROLL_HOLD || s_bmy[s_cam_band].valid);
     for (int h = 0; h < BG_HIST; ++h) {
         s_ly_hist[h] = want && s_bgh_ok[h] && s_bg_ok && s_bgh_gen[h] == s_bg_gen && s_bgh_x[h] == s_bg_x;
@@ -2221,13 +2229,13 @@ static int ly_put(CycLayer *L, int n, int max, const uint32_t *px, int w, int h,
 static int ly_background(CycLayer *L, int n, int max, bool opaque, int k, Crop c, int ow, int oh)
 {
     double p = s_phase;
-    bool vscroll = s_present_rate > 60 && s_vscroll_age < VSCROLL_HOLD;
+    bool vscroll = smooth_rate() && s_vscroll_age < VSCROLL_HOLD;
     int clean0 = c.top + (vscroll ? VSCROLL_EDGE : 0), clean1 = NES_H - 1 - c.bottom - (vscroll ? VSCROLL_EDGE : 0);
     for (int r = 0; r < s_ly_nrun; ++r) {
         const LyRun *R = &s_ly_run[r];
         int b = R->b;
-        double off = (s_present_rate > 60 ? band_offset(b, p) : 0) + shake_off(b);
-        double offy = s_present_rate > 60 && b >= 0 ? band_offset_y(b, p) : 0;
+        double off = (smooth_rate() ? band_offset(b, p) : 0) + shake_off(b);
+        double offy = smooth_rate() && b >= 0 ? band_offset_y(b, p) : 0;
         /* whole picture pixels, rounded as draw_smooth rounds them (lround):
          * a half-pixel position is otherwise rounded the other way by the
          * graphics card (the self-check's 1-pixel differences) */
@@ -2487,6 +2495,7 @@ static void load_setting(void *ctx, const char *key, const char *value)
     else if (!strcmp(key, "PresentScale"))   s_scale = s_scale_saved = clampi(v, 1, SCALE_MAX);
     else if (!strcmp(key, "PresentRate"))    s_present_rate = s_rate_saved = clampi(v, 0, 1000);
     else if (!strcmp(key, "ScreenType"))     s_screen = s_screen_saved = clampi(v, 0, SCREEN_MODES - 1);
+    else if (!strcmp(key, "Even60"))         s_even60 = s_even60_saved = v != 0;
     else if (!strcmp(key, "CharGlide"))      s_glide = s_glide_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "SteadyShots"))    s_shots = s_shots_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "EmuThread"))      s_thread = s_thread_saved = clampi(v, 0, 1);
@@ -2520,6 +2529,7 @@ static void save_settings(void *ctx, FILE *f)
     fprintf(f, "FlowingColours = %d\n", s_flow_saved);
     fprintf(f, "SoftenMenus = %d\n", s_soften_saved);
     fprintf(f, "ScreenType = %d\n", s_screen_saved);
+    fprintf(f, "Even60 = %d\n", s_even60_saved);
 }
 
 static void power_on(void *ctx)
@@ -2664,6 +2674,11 @@ static const RecompRuntimeUiItem s_menu[] = {
       "screen - the NES's own 60 frames, VSync on, whole-pixel scaling. Sets the rows below and Graphics; "
       "change them one by one afterwards if you like.",
       RECOMP_RUNTIME_UI_CHOICE, 0, SCREEN_MODES - 1, 1, SCREEN_CHOICES, SCREEN_MODES, NULL },
+    { "mm2.even60", "Smooth motion", "Even scrolling at 60",
+      "At 60 pictures a second (60 Hz TV, plasma, CRT): the scenery moves at an even speed and the "
+      "characters glide, in quarter-pixel steps, instead of the NES's uneven 1 and 2 pixel jumps "
+      "that look like stutter on a sharp screen. Off: exactly as the NES moved them.",
+      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, NULL, 0, NULL },
     { "mm2.rate", "Smooth motion", "Pictures per second",
       "Extra pictures between the NES's 60 frames: the scenery and "
       "the characters glide a fraction of a pixel in each. 240 or 180 suit a 240 Hz FreeSync/G-Sync monitor.",
@@ -2751,6 +2766,7 @@ static int menu_get(void *ctx, const RecompRuntimeUiItem *it, int *out)
     else if (key_is(it, "mm2.flow")) *out = s_flow;
     else if (key_is(it, "mm2.soften")) *out = s_soften;
     else if (key_is(it, "mm2.screen")) *out = s_screen;
+    else if (key_is(it, "mm2.even60")) *out = s_even60;
     else if (key_is(it, "mm2.order")) *out = s_order;
     else if (key_is(it, "mm2.crop")) *out = crop_preset();
     else return 0;
@@ -2761,6 +2777,7 @@ static int menu_set(void *ctx, const RecompRuntimeUiItem *it, int v)
 {
     (void)ctx;
     if (key_is(it, "mm2.unlimit")) { s_unlimit = s_unlimit_saved = v != 0; s_prepared = -1; }
+    else if (key_is(it, "mm2.even60")) { s_even60 = s_even60_saved = v != 0; s_prepared = -1; }
     else if (key_is(it, "mm2.screen")) {
         s_screen = s_screen_saved = clampi(v, 0, SCREEN_MODES - 1);
         bool tv = s_screen == SCREEN_TV;
@@ -2796,8 +2813,10 @@ static int menu_enabled(void *ctx, const RecompRuntimeUiItem *it)
 {
     (void)ctx;
     if (key_is(it, "mm2.order")) return s_unlimit;
-    if (key_is(it, "mm2.glide") || key_is(it, "mm2.thread") || key_is(it, "mm2.ease")) return s_present_rate > 60;
-    if (key_is(it, "mm2.shots")) return s_present_rate > 60 && s_glide;
+    if (key_is(it, "mm2.thread")) return s_present_rate > 60;
+    if (key_is(it, "mm2.glide") || key_is(it, "mm2.ease")) return smooth_rate();
+    if (key_is(it, "mm2.even60")) return s_present_rate <= 60;
+    if (key_is(it, "mm2.shots")) return smooth_rate() && s_glide;
     return 1;
 }
 

@@ -92,7 +92,7 @@ the game sets everything else:
 | Screen | What it sets | For |
 |---|---|---|
 | **High-refresh monitor (240)** | 240 pictures a second, VSync Off | an LCD / LED / OLED monitor of 120 Hz or more with FreeSync or G-Sync |
-| **60 Hz TV (plasma, CRT)** | the NES's own 60 pictures a second, VSync On, Integer scaling On, Linear filter Off | a plasma TV, a CRT, or any 60 Hz screen |
+| **60 Hz TV (plasma, CRT)** | 60 pictures a second (the TV's rate), VSync On, Integer scaling On, Linear filter Off; Even scrolling at 60 | a plasma TV, a CRT, or any 60 Hz screen |
 
 ### Why a plasma TV (or a CRT) wants 60, not 240
 
@@ -112,9 +112,28 @@ pixels, with VSync on. The console is then paced at the TV's exact rate
 Integer scaling keeps every NES pixel the same width; on a plasma, uneven
 pixel widths make its own fine dithering shimmer.
 
-Everything that isn't about motion stays on: no sprite flicker, the gentle
-flashes, the calm waterfalls and the soft continue screen. Character glide
-and camera easing only work above 60, so they rest.
+**Even scrolling at 60** (on by default) keeps one thing from the monitor
+mode: the NES moves the scenery in uneven 1- and 2-pixel jumps (Mega Man
+walks 1.375 pixels a frame: 1, 1, 2, 1, 1, 2...), and on a sharp plasma or
+CRT that reads as a stuttering background. With it on, every one of the 60
+frames shows the scenery at its even position (a quarter-pixel grid on the
+4x picture), and the characters glide the same way. Turn it off for the
+NES's exact motion. Everything else stays on too: no sprite flicker, the
+gentle flashes, the calm waterfalls and the soft continue screen.
+
+**TV resolution:** the game draws a 960 x 896 picture (4x the NES). On a
+1080p TV, Integer scaling shows it pixel for pixel. If your TV's own
+resolution is lower (many plasmas are 1366 x 768 or 1024 x 768), set
+`PresentScale = 3` in `config.ini` so the picture (720 x 672) fits whole.
+
+**On the PC: no double VSync.** A desktop compositor that syncs to the
+screen as well (XFCE's, by default) makes every other picture wait two
+refreshes: the game stutters and runs at about 40 frames a second. On XFCE:
+*Settings -> Window Manager Tweaks -> Compositor*, untick *Enable display
+compositing* (or keep it and tick *Display fullscreen overlay windows
+directly*, and play fullscreen with F11). If the game finds its pictures
+taking longer than a refresh, it stops following the screen's clock by
+itself, so it never runs slow, and prints a note in the terminal.
 
 **On the TV itself:** use *Game* mode, turn off motion smoothing, and set the
 picture size to *Just Scan* / *Screen Fit* (no overscan). If you can, set the
