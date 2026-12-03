@@ -5,6 +5,13 @@ gentle on the eyes. **You need your own dump of Mega Man 2 (USA)**: this
 download contains no game data. The game asks for your ROM the first time it
 starts and checks that it is the right one.
 
+### New in v2.1.0
+- **Screen switch for plasma TVs and CRTs.** Menu: *Smooth motion -> Screen*.
+  *60 Hz TV (plasma, CRT)* plays at the NES's own 60 with VSync on and
+  whole-pixel scaling, paced at the TV's exact rate so no frame is skipped.
+  *High-refresh monitor (240)* is the smooth 240 setup. The README explains
+  the difference. Runs fine on older PCs (an i5-4570 with a 2 GB Radeon).
+
 ### What's new since v1.0.0
 - **Steady 240.** The in-between pictures are now put together by the
   graphics card instead of the CPU: 240 pictures a second with lots of room
@@ -30,9 +37,9 @@ This AppImage is built on CachyOS and needs a **current** distribution
 (CachyOS, Arch, EndeavourOS, the latest Fedora...). Older ones such as Ubuntu
 22.04/24.04 or Linux Mint can't start it: build it yourself (see the README).
 
-### High-refresh monitors
-In the menu (Escape): **Smooth motion -> Pictures per second: 240**, and
-**Graphics -> VSync: Off** with FreeSync/G-Sync.
+### Monitor or TV
+In the menu (Escape): **Smooth motion -> Screen**: *High-refresh monitor (240)*
+for a 120 Hz+ FreeSync/G-Sync monitor, *60 Hz TV (plasma, CRT)* for a TV.
 
 ### Windows
 There are no new Windows builds (they can't be tested here). The v1.0.0

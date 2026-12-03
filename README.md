@@ -84,10 +84,53 @@ still builds on Windows with Visual Studio 2022 and CMake (v1.0.0's release
 workflow, in this repository's history, shows the exact steps). If you want
 a Windows version of this release: fork it and build it yourself.
 
+## Monitor or TV? One switch
+
+In the menu (Escape): **Smooth motion -> Screen**. Pick what you play on and
+the game sets everything else:
+
+| Screen | What it sets | For |
+|---|---|---|
+| **High-refresh monitor (240)** | 240 pictures a second, VSync Off | an LCD / LED / OLED monitor of 120 Hz or more with FreeSync or G-Sync |
+| **60 Hz TV (plasma, CRT)** | the NES's own 60 pictures a second, VSync On, Integer scaling On, Linear filter Off | a plasma TV, a CRT, or any 60 Hz screen |
+
+### Why a plasma TV (or a CRT) wants 60, not 240
+
+NES games were made for CRT TVs. A CRT, and a plasma TV too, shows each
+picture as a short burst of light, so a moving picture stays sharp to your
+eye. An LCD/LED monitor instead **holds** each picture until the next one,
+and your eye, following the motion, smears it. The 240 pictures a second in
+this port exist for those monitors: many small steps in place of the NES's
+60 big ones, so less smear.
+
+A plasma or CRT doesn't need that, and can't use it: a TV's HDMI input takes
+**60 pictures a second** (sometimes 50 or 24), never 120 or 240. Sending it
+more with VSync off only shows parts of several pictures at once (tearing).
+So on a TV the game runs as the NES did, 60 sharp frames moving in whole
+pixels, with VSync on. The console is then paced at the TV's exact rate
+(60.00 or 59.94 instead of the NES's 60.0988), so no frame is ever skipped.
+Integer scaling keeps every NES pixel the same width; on a plasma, uneven
+pixel widths make its own fine dithering shimmer.
+
+Everything that isn't about motion stays on: no sprite flicker, the gentle
+flashes, the calm waterfalls and the soft continue screen. Character glide
+and camera easing only work above 60, so they rest.
+
+**On the TV itself:** use *Game* mode, turn off motion smoothing, and set the
+picture size to *Just Scan* / *Screen Fit* (no overscan). If you can, set the
+PC's output to the TV's own resolution. Plasma screens can keep a faint
+image of things that never move (the energy bar): take breaks, and turn on
+the TV's pixel shift if it has one.
+
+**An older PC is fine at 60.** An Intel i5-4570 with a 2 GB Radeon (HD 7800
+series) runs it easily: one NES frame takes about 9 ms to emulate and a
+60 Hz frame allows 16.7.
+
 ## Recommended settings
 
-**High-refresh monitor? Set Pictures per second to 240 (or 180) and turn VSync Off**
-(with FreeSync/G-Sync). VSync starts On, which suits 60 Hz monitors but makes the
+**High-refresh monitor? Set Smooth motion -> Screen to High-refresh monitor**
+(240 pictures a second, VSync Off, with FreeSync/G-Sync). **Plasma TV or CRT?**
+Set it to 60 Hz TV (see above). VSync starts On, which suits 60 Hz monitors but makes the
 extra pictures stutter.
 
 The game starts with these already on, except two you set yourself:
@@ -98,6 +141,7 @@ menu:
 
 | Menu | Setting | Recommended |
 |---|---|---|
+| Smooth motion | Screen | **High-refresh monitor** or **60 Hz TV** (sets the rows below) |
 | Smooth motion | Pictures per second | **240** or **180** on a 240 Hz FreeSync/G-Sync monitor; your monitor's rate or lower otherwise; **60 (off)** on a 60 Hz monitor |
 | Smooth motion | Camera easing | **Gentle** (Quick for the game's instant starts) |
 | Smooth motion | Character glide | **On** |

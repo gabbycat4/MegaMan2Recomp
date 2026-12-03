@@ -113,6 +113,23 @@ static int  s_scale_saved = 4, s_scale = 4;
 static int  s_rate_saved, s_present_rate;          /* 0: 60 pictures a second */
 static int  s_glide_saved = 1, s_glide = 1;
 static int  s_thread_saved = 1, s_thread = 1;
+/* Screen (menu Smooth motion -> Screen, config ScreenType, Dec 3): one switch
+ * for the kind of display. 0 high-refresh monitor: 240 pictures a second,
+ * VSync off (FreeSync/G-Sync). 1 60 Hz TV (plasma, CRT): the NES's own 60,
+ * VSync on (the engine then paces the console at the TV's exact rate),
+ * integer scaling on, linear filter off. A plasma or CRT shows motion sharply
+ * by itself, and its HDMI input takes 60 Hz only: extra pictures would only
+ * tear. The other picture features (no flicker, flashes, waterfalls, the
+ * continue screen) stay on either way. */
+enum { SCREEN_MONITOR, SCREEN_TV, SCREEN_MODES };
+static int  s_screen_saved = SCREEN_MONITOR, s_screen = SCREEN_MONITOR;
+#if defined(__GNUC__)
+/* the window's settings (cyc_sdl.c); absent in builds without a window */
+extern void cyc_host_display_set(int vsync, int integer_scale, int linear_filter) __attribute__((weak));
+#define MM2_HAVE_DISPLAY_SET (cyc_host_display_set != NULL)
+#else
+#define MM2_HAVE_DISPLAY_SET 1
+#endif
 static int  s_shake_saved = 0, s_shake = 0;       /* ScreenShake: 1 as the game, 0 (default) steady */     /* EmuThread: next frame on a 2nd core during in-between pictures */
 static CycHostExtras s_extras;                     /* defined at the end */
 
@@ -2469,6 +2486,7 @@ static void load_setting(void *ctx, const char *key, const char *value)
     else if (!strcmp(key, "SpriteOrder"))    s_order = s_order_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "PresentScale"))   s_scale = s_scale_saved = clampi(v, 1, SCALE_MAX);
     else if (!strcmp(key, "PresentRate"))    s_present_rate = s_rate_saved = clampi(v, 0, 1000);
+    else if (!strcmp(key, "ScreenType"))     s_screen = s_screen_saved = clampi(v, 0, SCREEN_MODES - 1);
     else if (!strcmp(key, "CharGlide"))      s_glide = s_glide_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "SteadyShots"))    s_shots = s_shots_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "EmuThread"))      s_thread = s_thread_saved = clampi(v, 0, 1);
@@ -2501,6 +2519,7 @@ static void save_settings(void *ctx, FILE *f)
     fprintf(f, "ColourFade = %d\n", s_cfade_saved);
     fprintf(f, "FlowingColours = %d\n", s_flow_saved);
     fprintf(f, "SoftenMenus = %d\n", s_soften_saved);
+    fprintf(f, "ScreenType = %d\n", s_screen_saved);
 }
 
 static void power_on(void *ctx)
@@ -2634,10 +2653,17 @@ static const char *const FLASH_CHOICES[] = { "As the game", "Soft", "Steady glow
 static const char *const CFADE_CHOICES[] = { "As the game", "Smooth" };
 static const char *const FLOW_CHOICES[] = { "As the game", "Calm", "Still" };
 static const char *const SOFTEN_CHOICES[] = { "Off", "Light", "Strong" };
+static const char *const SCREEN_CHOICES[] = { "High-refresh monitor (240)", "60 Hz TV (plasma, CRT)" };
 static const char *const CROP_CHOICES[] = { "Off", "Standard", "More", "Custom (config.ini)" };
 static const Crop CROP_PRESETS[] = { { 0, 0, 0, 0 }, { 8, 8, 8, 8 }, { 12, 12, 12, 12 } };
 
 static const RecompRuntimeUiItem s_menu[] = {
+    { "mm2.screen", "Smooth motion", "Screen",
+      "What you play on. High-refresh monitor: 240 pictures a second, VSync off - for an LCD/LED/OLED "
+      "monitor of 120 Hz or more with FreeSync or G-Sync. 60 Hz TV: for a plasma TV, a CRT or any 60 Hz "
+      "screen - the NES's own 60 frames, VSync on, whole-pixel scaling. Sets the rows below and Graphics; "
+      "change them one by one afterwards if you like.",
+      RECOMP_RUNTIME_UI_CHOICE, 0, SCREEN_MODES - 1, 1, SCREEN_CHOICES, SCREEN_MODES, NULL },
     { "mm2.rate", "Smooth motion", "Pictures per second",
       "Extra pictures between the NES's 60 frames: the scenery and "
       "the characters glide a fraction of a pixel in each. 240 or 180 suit a 240 Hz FreeSync/G-Sync monitor.",
@@ -2724,6 +2750,7 @@ static int menu_get(void *ctx, const RecompRuntimeUiItem *it, int *out)
     else if (key_is(it, "mm2.cfade")) *out = s_cfade;
     else if (key_is(it, "mm2.flow")) *out = s_flow;
     else if (key_is(it, "mm2.soften")) *out = s_soften;
+    else if (key_is(it, "mm2.screen")) *out = s_screen;
     else if (key_is(it, "mm2.order")) *out = s_order;
     else if (key_is(it, "mm2.crop")) *out = crop_preset();
     else return 0;
@@ -2734,6 +2761,14 @@ static int menu_set(void *ctx, const RecompRuntimeUiItem *it, int v)
 {
     (void)ctx;
     if (key_is(it, "mm2.unlimit")) { s_unlimit = s_unlimit_saved = v != 0; s_prepared = -1; }
+    else if (key_is(it, "mm2.screen")) {
+        s_screen = s_screen_saved = clampi(v, 0, SCREEN_MODES - 1);
+        bool tv = s_screen == SCREEN_TV;
+        s_present_rate = s_rate_saved = tv ? 0 : 240;
+        s_extras.present_rate = (unsigned)s_present_rate;
+        s_prepared = -1;
+        if (MM2_HAVE_DISPLAY_SET) cyc_host_display_set(tv ? 1 : 0, tv ? 1 : -1, 0);   /* VSync, integer scale, linear filter */
+    }
     else if (key_is(it, "mm2.rate")) {
         s_present_rate = s_rate_saved = clampi(v, 0, 1000);
         s_extras.present_rate = (unsigned)s_present_rate;
