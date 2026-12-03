@@ -1,34 +1,40 @@
-## Download and play
+## Mega Man 2: Easy on the Eyes
 
-You need your own dump of **Mega Man 2 (USA)**. These downloads contain no game
-data; the game asks for your ROM the first time it starts and checks that it
-is the right one.
+A native Linux build of Mega Man 2 (NES) at a steady 240 pictures a second,
+gentle on the eyes. **You need your own dump of Mega Man 2 (USA)**: this
+download contains no game data. The game asks for your ROM the first time it
+starts and checks that it is the right one.
+
+### What's new since v1.0.0
+- **Steady 240.** The in-between pictures are now put together by the
+  graphics card instead of the CPU: 240 pictures a second with lots of room
+  to spare, even with MangoHud or a recorder running.
+- **Even scrolling under water.** Where the NES slows down (Bubble Man's
+  shrimp), the camera now glides at an even speed instead of stuttering.
+- **Waterfalls only.** The water option no longer touches Air Man's clouds,
+  and the garbled rows when falling through Bubble Man's waterfalls are gone.
+- **No more half-second flicker** at the Hot Dog, Monking and similar spots.
+- **Calmer continue screen.** The harsh blue grid on the game-over screen and
+  its slide are softened (menu: Picture -> Soften menu screens).
+- **Controllers:** virtual copies of a pad (such as the one Vocalinux makes)
+  are ignored, so menus no longer skip items.
+- **Built on CachyOS**, with SDL3 (through sdl2-compat) inside.
+
+### Download and play (Linux)
+1. Download **Megaman2EasyOnEyes.appimage**.
+2. Make it executable: right-click, *Properties*, *Permissions*, tick
+   *Allow executing as program* (or `chmod +x Megaman2EasyOnEyes.appimage`).
+3. Double-click it and pick your ROM when asked.
+
+This AppImage is built on CachyOS and needs a **current** distribution
+(CachyOS, Arch, EndeavourOS, the latest Fedora...). Older ones such as Ubuntu
+22.04/24.04 or Linux Mint can't start it: build it yourself (see the README).
+
+### High-refresh monitors
+In the menu (Escape): **Smooth motion -> Pictures per second: 240**, and
+**Graphics -> VSync: Off** with FreeSync/G-Sync.
 
 ### Windows
-1. Download **MegaMan2Recomp-Windows-x64.zip** and extract it anywhere
-   (right-click, *Extract All*). Don't run it from inside the zip.
-2. Double-click **mm2recomp.exe**. If Windows SmartScreen warns about an
-   unknown publisher, click *More info*, then *Run anyway*.
-3. Pick your ROM when asked. Settings and saves are kept in the same folder.
-
-### Linux
-1. Download **MegaMan2Recomp-x86_64.AppImage**.
-2. Make it executable: right-click, *Properties*, *Permissions*, tick
-   *Allow executing as program* (or `chmod +x MegaMan2Recomp-x86_64.AppImage`).
-3. Double-click it and pick your ROM when asked. Settings and saves are kept
-   in `~/.local/share/MegaMan2Recomp`.
-
-If the AppImage won't start on an older distribution, install FUSE 2
-(`sudo apt install libfuse2` on Ubuntu/Debian), or run it with
-`--appimage-extract-and-run`.
-
-### High-refresh monitors (120 Hz and up)
-In the menu (Escape): **Smooth motion -> Pictures per second: 240** (or 180), and
-**Graphics -> VSync: Off** if your monitor has FreeSync or G-Sync (VSync On makes
-the extra pictures stutter). On a 60 Hz monitor, keep 60 and VSync On.
-
-### Controls
-Escape (or the right shoulder button) opens the menu. F11 fullscreen,
-F7 save states, F8 rewind, Tab fast forward.
-The README has the recommended settings for high-refresh monitors
-(240 or 180 pictures a second with FreeSync/G-Sync).
+There are no new Windows builds (they can't be tested here). The v1.0.0
+Windows zip stays on the Releases page; the code still builds on Windows if
+you want to make your own (fork it and build it yourself).

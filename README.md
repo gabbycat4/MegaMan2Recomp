@@ -1,30 +1,41 @@
-# Mega Man 2 Recompiled
+# Mega Man 2: Easy on the Eyes
 
 A native PC port of **Mega Man 2** (NES, USA), built with
 [NESRecomp](https://github.com/mstan/nesrecomp). The game's own 6502 code is
 recompiled to C and runs natively, cycle-accurate, at the speed of the real
-console, with additions the NES could never do:
+console, with additions the NES could never do, all aimed at a picture that
+is smooth and calm to look at:
 
-- **120 / 180 / 240 pictures a second.** In-between pictures for
-  high-refresh and FreeSync / G-Sync monitors, drawn at 4x resolution so
-  things can move a quarter of a NES pixel at a time.
+- **A steady 240 pictures a second.** In-between pictures for high-refresh
+  and FreeSync / G-Sync monitors. The CPU builds a few layers once per NES
+  frame (background, groups of sprites that move together, the energy bars)
+  and the **graphics card** places them for every picture, so motion is
+  smooth to a quarter of a NES pixel with plenty of room to spare. 120 and
+  180 are there too.
 - **Smooth scrolling.** Mega Man walks 1.375 pixels a frame, which the NES
   shows as an uneven 1, 2, 1, 1, 2 step; here the scenery glides at an even
   speed. **Camera easing** (Gentle) lets it speed up and slow down instead of
   jumping from standing still to full speed in one frame.
-- **Smooth screen changes.** Climbing a ladder to the next screen or walking
-  through a boss door scrolls evenly, and the half-drawn rows the NES leaves
-  at the screen's edge while it scrolls (the "garbled grass" going up a
-  ladder) are replaced by the clean rows from a moment before.
+- **Even scrolling through the game's slowdown.** Where the NES can't keep
+  up (Bubble Man's shrimp), it skips a frame now and then and the camera
+  stops and jumps. Those skipped frames are recognised and the camera glides
+  through them at its average speed.
+- **Smooth screen changes.** Climbing a ladder to the next screen, falling
+  through Bubble Man's waterfalls or walking through a boss door scrolls
+  evenly, and the half-drawn rows the NES leaves at the screen's edge while
+  it scrolls are replaced by the clean rows from a moment before.
 - **Character glide.** Mega Man, the enemies, their shots and the items
   glide between the game's positions instead of hopping in uneven steps.
 - **No sprite flicker.** Every sprite is drawn every frame (the NES can only
   draw 8 per line), so the crowded rooms and bosses don't blink.
 - **Gentler flashes.** The white whole-screen flashes (a Wily boss
   exploding, the castle map, choosing a stage) become a soft, steady glow.
-- **Calm water and clouds.** Bubble Man's waterfalls and Air Man's clouds
-  cycle a band of bright white through their colours; here they flow in soft,
-  close colours, or can be held still.
+- **Calm waterfalls.** Bubble Man's waterfalls cycle a band of bright white
+  through their colours; here they flow in soft, close colours, or can be
+  held still.
+- **A calm continue screen.** The game-over screen's grid of thin dark lines
+  (and its slide) is softened so it doesn't flicker; the stages and the stage
+  select stay sharp.
 - An **edge crop** hides the NES's scrolling garbage, an in-game **settings
   menu**, save states with pictures, and a note for your current password in
   the launcher.
@@ -37,17 +48,41 @@ supply a dump of *Mega Man 2 (USA)*
 (SHA-1 `2290d8d839a303219e9327ea1451c5eea430f53d`); the program checks it is
 the right one before it runs.
 
-## Download
+## Download (Linux)
 
 Get the latest version from the
 [Releases page](https://github.com/gabbycat4/MegaMan2Recomp/releases/latest):
+**`Megaman2EasyOnEyes.appimage`**. Mark it executable (right-click,
+Properties, Permissions, or `chmod +x Megaman2EasyOnEyes.appimage`), then
+double-click it. The first time, the game asks for your ROM and checks it.
 
-- **Windows:** `MegaMan2Recomp-Windows-x64.zip`. Extract it, double-click
-  `mm2recomp.exe`.
-- **Linux:** `MegaMan2Recomp-x86_64.AppImage`. Mark it executable
-  (right-click, Properties, Permissions, or `chmod +x`), then double-click it.
+**It needs a current Linux.** The AppImage is built on
+[CachyOS](https://cachyos.org) and runs on current rolling and recent
+distributions (CachyOS, Arch, EndeavourOS, Manjaro, the latest Fedora...).
+Older, slower-moving ones such as Ubuntu 22.04/24.04, Debian or Linux Mint
+can't start it; on those, build it yourself (below).
 
-The first time, the game asks for your ROM and checks it. No building needed.
+### Why CachyOS and not Ubuntu 22.04 any more
+
+v1.0.0's AppImage was built on Ubuntu 22.04, the usual choice for an AppImage
+because a program built on an old system runs on almost every newer one. The
+price is that everything inside comes from 2022, and for a game that turned
+out to matter: that build carried plain **SDL 2**, which opens its window
+through **XWayland** on a modern Wayland desktop. The same game built on the
+desktop it was tuned on (CachyOS, where SDL2 programs run on **SDL3** through
+`sdl2-compat`, with a native Wayland window) was smooth, while the AppImage
+stuttered. From v2.0.0 the AppImage is built on CachyOS with SDL3 inside, so
+what you download is what was tested. Old distributions are no longer
+supported by the download; the code itself still builds on them.
+
+### Windows
+
+**There are no new Windows builds**: they can't be tested here, and an
+untested build isn't worth shipping. The **v1.0.0 Windows zip stays on the
+Releases page** (it has v1.0.0's features, not this version's). The code
+still builds on Windows with Visual Studio 2022 and CMake (v1.0.0's release
+workflow, in this repository's history, shows the exact steps). If you want
+a Windows version of this release: fork it and build it yourself.
 
 ## Recommended settings
 
@@ -67,41 +102,48 @@ menu:
 | Smooth motion | Camera easing | **Gentle** (Quick for the game's instant starts) |
 | Smooth motion | Character glide | **On** |
 | Smooth motion | Second core | **On** |
-| Smooth motion | Colour cycling | **Smooth** |
+| Smooth motion | Colour cycling | **Smooth** (As the game) |
 | Picture | Screen flashes | **Steady glow** (Soft, No flash, or As the game) |
-| Picture | Water & clouds | **Calm** (**Still** holds them still; As the game) |
+| Picture | Waterfalls | **Calm** (**Still** holds them still; As the game) |
+| Picture | Soften menu screens | **Light** (Strong, or Off) |
 | Picture | No sprite flicker | **On** |
 | Picture | Edge crop | **Standard** |
+| Graphics | Linear filter | **Off** (the graphics-card drawing needs it off) |
 | Graphics | VSync | **Off** with FreeSync/G-Sync; **On** without |
 | Display | Fullscreen | On (**F11** toggles) |
 
-Settings are saved in `config.ini` beside the program.
+Settings are saved in `config.ini` beside the AppImage.
 
 ## Troubleshooting
 
 - **Stutter at 120/180/240:** check that VSync is Off and your monitor's
-  FreeSync/G-Sync (on KDE: Adaptive sync *Always*) is on, and that
-  **Second core** is On. Close busy programs. On Linux the game keeps its
-  two busy threads on separate CPU cores by itself (`CYC_PIN=0` turns that
-  off); on Windows, try 180 if 240 isn't steady.
+  FreeSync/G-Sync (on KDE: Adaptive sync *Always*) is on, that **Second
+  core** is On and **Linear filter** is Off. MangoHud should show 240 (the
+  occasional 239 or 242 is just its averaging). The game keeps its two busy
+  threads on separate CPU cores by itself (`CYC_PIN=0` turns that off).
+- **The menu skips items or settings change by themselves:** two copies of
+  your controller are connected (voice or remapping tools such as Vocalinux
+  create a virtual one). The game now hides virtual copies while a real
+  USB/Bluetooth pad is connected; `CYC_KEEP_VIRTUAL_PADS=1` keeps them.
 - **The controller stops responding:** a controller that was connected for a
   long time can stop sending input: unplug it and plug it back in.
 - **The sound comes out of a PS4 controller:** a wired PS4 controller is also
-  a sound card. Pick your speakers in your system's sound settings (Linux:
-  set the controller's audio profile to *Off*).
-- **Windows SmartScreen** warns about an unknown publisher: *More info*,
-  then *Run anyway*.
-- **The AppImage won't start** on an older Linux: install FUSE 2
-  (`sudo apt install libfuse2`) or run it with `--appimage-extract-and-run`.
+  a sound card. Pick your speakers in your system's sound settings (set the
+  controller's audio profile to *Off*).
+- **The AppImage won't start** with a message about `GLIBC`: your
+  distribution is older than the build; build it yourself. Without FUSE 2,
+  run it with `--appimage-extract-and-run`.
 - **Wrong ROM:** the game only accepts the USA release; other dumps are
   refused before the game starts.
 
 ## Building
 
-Only needed if you want to change the code. You need Git, CMake 3.20+, a
-C/C++ compiler, Python 3.11+ and SDL2.
+Needed on older distributions, on Windows, or to change the code. You need
+Git, CMake 3.20+, a C/C++ compiler, Python 3.11+ and SDL2 (on current
+distributions that is `sdl2-compat`, SDL2 on top of SDL3, which is what the
+release uses).
 
-**Linux** (Arch/CachyOS: `sudo pacman -S git cmake ninja sdl2 python`;
+**Linux** (Arch/CachyOS: `sudo pacman -S git cmake ninja sdl2-compat python`;
 Debian/Ubuntu: `sudo apt install git cmake ninja-build build-essential libsdl2-dev python3`):
 
 ```sh
@@ -137,10 +179,12 @@ Many menu settings also have an option for one run (it does not change
 `config.ini`): `--present-rate N`, `--camera-easing 0|1`,
 `--char-glide 0|1`, `--emu-thread 0|1`, `--screen-shake 0|1`,
 `--no-sprite-limit 0|1`, `--sprite-order 0|1`, `--overscan T,B,L,R`.
-`--plain 1` shows the engine's own picture for comparing. Developer logs:
+`--plain 1` shows the engine's own picture for comparing. `CYC_GPU_LAYERS=0`
+draws every picture on the CPU instead of the graphics card. Developer logs:
 `--scroll-log FILE`, `--oam-log FILE`, `--ppu-log FILE`;
 `CYC_PACING_LOG=FILE` for picture timing, `MM2_PERF_LOG=FILE` for this
-project's drawing times and self-check.
+project's drawing times, skipped frames and self-check, `MM2_LAYER_CHECK=1`
+to compare the graphics card's pictures with the CPU's (slow; testing only).
 
 ## How it works
 
@@ -149,19 +193,26 @@ adds a presentation layer (`src/mm2_extras.c`) through the engine's
 `HOST_EXTRAS` interface:
 
 - each frame the screen is split into **scroll bands** from the PPU's
-  per-line scroll; the playfield follows an eased copy of the game's camera
-  and is redrawn from the background alone at its smoothed position. During
-  vertical screen changes the rows the game is still rewriting come from
-  the last frames that showed them cleanly;
+  per-line scroll; the playfield follows an eased copy of the game's camera.
+  During vertical screen changes the rows the game is still rewriting come
+  from the last frames that showed them cleanly;
 - sprites are matched frame to frame (by tile, flips and palette, then by
   position when a character changes its picture) and grouped into
   characters; Mega Man's pieces are never grouped with anything else;
+- once per NES frame the background, the sprites (one layer per group that
+  moves together) and the clean history rows are built as native-size
+  layers; for each of the four pictures the graphics card draws them at
+  their positions for that moment. A layer is uploaded only when it changes;
+- frames the game skipped (its slowdown) are recognised by an unchanged
+  sprite table while the camera stood still mid-walk, and the camera glides
+  through them at its 20-frame average speed;
 - flashes and colour cycling are read from the palette each frame. The
-  water and clouds are found by their palette entry (nametable, attribute
-  and pattern at each line's scroll), never by colour, so the same white
+  waterfalls are found by their palette entry (nametable, attribute and
+  pattern at each line's scroll), never by colour, so the same white
   elsewhere stays white;
 - a **self-check** compares the redrawn picture with the NES's own every
-  frame and shows the NES's picture whenever they differ;
+  frame and shows the NES's picture for a moment if they differ by more than
+  a few pixels (a mid-frame graphics change);
 - with a picture rate above 60, the next NES frame runs on a second core
   while the in-between pictures are shown, so they stay evenly spaced.
 
@@ -169,19 +220,15 @@ adds a presentation layer (`src/mm2_extras.c`) through the engine's
 `tools/mm2_harness.c` replays the smoothing on recorded play without a
 window, which is how the changes were checked.
 
-## Help wanted
-
-Emulating one NES frame takes about 9 ms on a Ryzen 7 2700, which is why
-the second core is needed above 60. Optimizations in the engine are welcome.
-
 ## Credits and licences
 
 - [NESRecomp](https://github.com/mstan/nesrecomp) and
   [recomp-ui](https://github.com/mstan/recomp-ui) by Matthew Stanley; their
   own licences apply (see the `nesrecomp` and `recomp-ui` folders). The engine
-  submodule points at a fork with window additions (in-between pictures, the
-  second-core option and its thread placement, display-sized windows, a VSync
-  menu row).
+  submodule points at a fork with window additions (in-between pictures,
+  pictures put together on the graphics card, the second-core option and its
+  thread placement, display-sized windows, a VSync menu row, controller
+  fixes).
 - This project's code is licensed under the PolyForm Noncommercial License
   1.0.0 (`LICENSE`): free to use, share and change; not to be sold.
 - *Mega Man* is © Capcom. This project is not affiliated with Capcom and

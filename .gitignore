@@ -14,3 +14,8 @@ __pycache__/
 !packaging/**/*.png
 _config-before*.ini
 megaman2_password.txt
+
+# local release builds (tools/release/build-appimage.sh)
+build-release/
+*.appimage
+*.AppImage
