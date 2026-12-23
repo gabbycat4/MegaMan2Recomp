@@ -20,6 +20,9 @@ is smooth and calm to look at:
   up (Bubble Man's shrimp), it skips a frame now and then and the camera
   stops and jumps. Those skipped frames are recognised and the camera glides
   through them at its average speed.
+- **No slowdown (optional).** Turn it on and the crowded spots (Wood Man's
+  birds, Bubble Man's shrimp) run at full speed instead of slowing down. Off
+  by default, because it changes how the game itself runs.
 - **Smooth screen changes.** Climbing a ladder to the next screen, falling
   through Bubble Man's waterfalls or walking through a boss door scrolls
   evenly, and the half-drawn rows the NES leaves at the screen's edge while
@@ -33,15 +36,20 @@ is smooth and calm to look at:
 - **Calm waterfalls.** Bubble Man's waterfalls cycle a band of bright white
   through their colours; here they flow in soft, close colours, or can be
   held still.
+- **Still softening: easy on the eyes on LED/LCD monitors.** On a sharp
+  monitor the picture looks a little soft while it scrolls and razor sharp
+  the instant it stops, so every start and stop flickers between the two.
+  Here the picture is softened very slightly while the camera is still, and
+  the softening fades out as the camera speeds up (and back in as it slows).
+  See "Still softening" below.
 - **A calm continue screen.** The game-over screen's grid of thin dark lines
-  (and its slide) is softened so it doesn't flicker; the stages and the stage
-  select stay sharp.
+  (and its slide) is softened so it doesn't flicker.
 - An **edge crop** hides the NES's scrolling garbage, an in-game **settings
   menu**, save states with pictures, and a note for your current password in
   the launcher.
 
-Everything above changes only the picture; the game itself runs exactly as
-on a NES, slowdown included. Each feature can be switched off in the menu.
+Everything above except No slowdown changes only the picture; with that off,
+the game itself runs exactly as on a NES, slowdown included. Each feature can be switched off in the menu.
 
 **You need your own ROM.** This repository contains no game data. You must
 supply a dump of *Mega Man 2 (USA)*
@@ -52,8 +60,8 @@ the right one before it runs.
 
 Get the latest version from the
 [Releases page](https://github.com/gabbycat4/MegaMan2Recomp/releases/latest):
-**`Megaman2EasyOnEyes.appimage`**. Mark it executable (right-click,
-Properties, Permissions, or `chmod +x Megaman2EasyOnEyes.appimage`), then
+**`Megaman2EasyOnEyes.AppImage`**. Mark it executable (right-click,
+Properties, Permissions, or `chmod +x Megaman2EasyOnEyes.AppImage`), then
 double-click it. The first time, the game asks for your ROM and checks it.
 
 **It needs a current Linux.** The AppImage is built on
@@ -145,6 +153,31 @@ the TV's pixel shift if it has one.
 series) runs it easily: one NES frame takes about 9 ms to emulate and a
 60 Hz frame allows 16.7.
 
+## Still softening (easy on the eyes)
+
+If starting and stopping on an LED/LCD monitor gives you a flash, a blur or
+eye strain, this is for you.
+
+**Why it happens.** A CRT or plasma flashes each picture briefly, so a
+picture looks equally sharp moving or still. An LED/LCD *holds* each picture
+until the next one. While the screen scrolls your eyes follow the motion, and
+a held picture smears slightly: moving pixel art looks a little soft. The
+moment the camera stops, the picture snaps to razor sharp. That switch, at
+every start and stop, is what reads as a flash.
+
+**What the game does.** While the camera is still, the picture gets a very
+light softening, close to how it looks while moving. As the camera speeds up
+the softening fades out, and as it slows down it fades back in, together with
+the camera easing. So the sharpness never changes suddenly. On the game's
+slow scrolls it holds one steady value.
+
+Menu **Picture -> Still softening**: Off / Light (40%) / **Medium (55%,
+default)** / Strong (70%). It changes at once, so you can compare while you
+play. It needs 120-240 pictures a second and Linear filter off; the 60 Hz TV
+mode leaves it off (a plasma or CRT doesn't need it). Mega Man, the energy
+bars and the menu screens are softened with the rest of the picture. First
+built for our Final Fantasy Mystic Quest recomp.
+
 ## Recommended settings
 
 **High-refresh monitor? Set Smooth motion -> Screen to High-refresh monitor**
@@ -165,9 +198,11 @@ menu:
 | Smooth motion | Camera easing | **Gentle** (Quick for the game's instant starts) |
 | Smooth motion | Character glide | **On** |
 | Smooth motion | Second core | **On** |
+| Smooth motion | No slowdown | **Off** as on the NES; **On** for full speed in crowded spots |
 | Smooth motion | Colour cycling | **Smooth** (As the game) |
 | Picture | Screen flashes | **Steady glow** (Soft, No flash, or As the game) |
 | Picture | Waterfalls | **Calm** (**Still** holds them still; As the game) |
+| Picture | Still softening | **Medium (55%)** on an LED/LCD monitor (Light if it looks too soft, Off for always-sharp) |
 | Picture | Soften menu screens | **Light** (Strong, or Off) |
 | Picture | No sprite flicker | **On** |
 | Picture | Edge crop | **Standard** |
@@ -240,7 +275,7 @@ Keyboard and controllers are rebindable in the launcher's Controls page.
 
 Many menu settings also have an option for one run (it does not change
 `config.ini`): `--present-rate N`, `--camera-easing 0|1`,
-`--char-glide 0|1`, `--emu-thread 0|1`, `--screen-shake 0|1`,
+`--char-glide 0|1`, `--still-soft N`, `--no-slowdown 0|1`, `--emu-thread 0|1`, `--screen-shake 0|1`,
 `--no-sprite-limit 0|1`, `--sprite-order 0|1`, `--overscan T,B,L,R`.
 `--plain 1` shows the engine's own picture for comparing. `CYC_GPU_LAYERS=0`
 draws every picture on the CPU instead of the graphics card. Developer logs:

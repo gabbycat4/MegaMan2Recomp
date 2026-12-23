@@ -5,6 +5,19 @@ gentle on the eyes. **You need your own dump of Mega Man 2 (USA)**: this
 download contains no game data. The game asks for your ROM the first time it
 starts and checks that it is the right one.
 
+### New in v2.2.0: still softening
+- **No more flash when the screen starts and stops** on LED/LCD monitors. A
+  held picture looks a little soft while it scrolls and razor sharp the moment
+  it stops. Now the still picture is softened very slightly, and that fades
+  out as the camera moves and back in as it stops. Menu: *Picture -> Still
+  softening*, Off / Light / **Medium** (default) / Strong.
+- It needs 120-240 pictures a second: pick *Smooth motion -> Screen ->
+  High-refresh monitor (240)*. The 60 Hz TV mode leaves it off (a plasma or
+  CRT doesn't need it).
+- **No slowdown (optional).** Menu: *Smooth motion -> No slowdown*. Crowded
+  spots such as Wood Man's birds run at full speed. Off by default.
+- **Steadier timing:** one late frame no longer makes the following ones late.
+
 ### New in v2.1 (v2.1.2: the TV is the clock - smooth 60 on plasma TVs and CRTs)
 - **Screen switch for plasma TVs and CRTs.** Menu: *Smooth motion -> Screen*.
   *60 Hz TV (plasma, CRT)* plays at the NES's own 60 with VSync on and
@@ -32,9 +45,9 @@ starts and checks that it is the right one.
 - **Built on CachyOS**, with SDL3 (through sdl2-compat) inside.
 
 ### Download and play (Linux)
-1. Download **Megaman2EasyOnEyes.appimage**.
+1. Download **Megaman2EasyOnEyes.AppImage**.
 2. Make it executable: right-click, *Properties*, *Permissions*, tick
-   *Allow executing as program* (or `chmod +x Megaman2EasyOnEyes.appimage`).
+   *Allow executing as program* (or `chmod +x Megaman2EasyOnEyes.AppImage`).
 3. Double-click it and pick your ROM when asked.
 
 This AppImage is built on CachyOS and needs a **current** distribution

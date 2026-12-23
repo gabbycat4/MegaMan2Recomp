@@ -140,6 +140,18 @@ extern void cyc_host_display_set(int vsync, int integer_scale, int linear_filter
 #endif
 static int  s_shake_saved = 0, s_shake = 0;       /* ScreenShake: 1 as the game, 0 (default) steady */     /* EmuThread: next frame on a 2nd core during in-between pictures */
 static CycHostExtras s_extras;                     /* defined at the end */
+static int    s_still_saved = 55, s_still = 55;   /* StillSoften: % when the camera stands still, 0 off (Medium here; Ninja Gaiden 40) */
+/* No slowdown (config NoSlowdown, menu Smooth motion, default off, Dec 23):
+ * the one setting here that changes the machine and not just the picture. The
+ * NES runs out of time with many birds or shrimp on screen and the game skips
+ * frames. The engine's extra blank lines before the NMI give the game's code
+ * more time per frame; sound, picture rate and game speed stay the same.
+ * Recorded bird fights: 17, 14 and 4 skipped frames -> 0 (32 lines were
+ * already enough; 128 leaves room). -1: not set, leave the machine alone
+ * (headless runs with --extra-scanlines). */
+enum { NOSLOW_LINES = 128 };
+static int    s_noslow = -1;
+static double s_still_prev, s_still_cur;          /* last frame's softening, this frame's (0..1) */
 
 static FILE *s_scroll_log, *s_oam_log, *s_ppu_log;
 static long  s_frame;
@@ -2394,6 +2406,60 @@ static void ly_check(const CycLayer *L, int n, int ow, int oh)
     }
 }
 
+/* ---- still softening (config StillSoften, menu Picture -> Still softening) ----
+ * From Final Fantasy Mystic Quest, Ninja Gaiden 1/2 and Double Dragon II
+ * (~/Projects/EasyOnTheEyes_StillSoften.txt). On an LED the picture looks a
+ * little soft while it scrolls (the eye follows the motion while each picture
+ * is held) and razor sharp the moment it stops: a small flash at every start
+ * and stop. So the standing picture gets a very light blur (the engine's
+ * layer_soften: 3x3, 1-2-1), which fades out as the SHOWN (eased) camera picks
+ * up speed and comes back as it slows. At most a twelfth of the strength a
+ * frame (STILL_FADE); in-between pictures go from last frame's value to this one's.
+ * Mega Man's walk is 1.375 px a frame (1.06-1.17 through lag frames), so at
+ * 1 px a frame the blur is gone and it stays gone for the whole walk.
+ * There is no status bar band: the energy bars are sprites on the playfield
+ * and soften with it. Not the same as SoftenMenus (a fixed blur of the
+ * continue screen's grid). Only with 120-240 pictures on the GPU layers; the
+ * 60 Hz TV mode doesn't need it (a plasma/CRT is as sharp moving as still).
+ * Env MM2_STILL_SOFT=0..100 or --still-soft N: for one run. */
+static const double STILL_SPEED = 1.0;            /* px a frame of camera at which the blur is gone */
+/* Mega Man 2 has long slow scrolls (0.46 px a frame up/down, 0.4 and 0.75
+ * sideways): their eased speed wobbles by an eighth of a pixel (0.38, 0.50,
+ * 0.38 ...), and the blur pulsed with it. So once settled, the blur stays
+ * until the speed asks for a change of more than a fifth of the strength (or
+ * for none / all of it), then goes all the way there. On 370,750 recorded
+ * frames: turns up/down while the camera moves 5711 -> 281; starts and stops
+ * as before. */
+static const double STILL_HOLD = 0.2;
+/* Stronger and slower than Ninja Gaiden (40 %, 6 frames), measured on the
+ * user's slow-motion video of her LED monitor in Wood Man's stage (Dec 23,
+ * notes.txt): fine dots on black get DARKER while they move (dark trees 12 %,
+ * grass 8, trunks 6, light trees 4, ground 3), lagging the camera by about
+ * 6 frames. The plain blur darkens the still picture in the same places:
+ * 55 % fits the moving picture best (40 %: the dark trees still jump 5 %),
+ * and 12 frames follows the lag better than 6. */
+static const double STILL_FADE = 12.0;
+static bool s_still_moving;
+
+static void still_frame(void)
+{
+    s_still_prev = s_still_cur;
+    double strength = s_still / 100.0, target = 0;
+    if (strength > 0 && s_present_rate > 60) {
+        double sp = 0;
+        if (s_cam_band >= 0) {
+            if (s_bm[s_cam_band].valid)  sp = fabs(s_bm[s_cam_band].v);
+            if (s_bmy[s_cam_band].valid) sp = fmax(sp, fabs(s_bmy[s_cam_band].v));
+        }
+        target = strength * (1.0 - fmin(1.0, sp / STILL_SPEED));
+    }
+    double lim = strength > 0 ? strength / STILL_FADE : 1.0, d = target - s_still_cur;
+    if (fabs(d) > STILL_HOLD * strength || target <= 0 || target > 0.98 * strength) s_still_moving = true;
+    if (!s_still_moving) return;
+    if (fabs(d) <= lim) { s_still_cur = target; s_still_moving = false; }
+    else s_still_cur += d > 0 ? lim : -lim;
+}
+
 static long s_ly_prep_seen = -1;
 static int present_layers(void *ctx, CycLayer *layers, int max, int *width, int *height)
 {
@@ -2410,6 +2476,8 @@ static int present_layers(void *ctx, CycLayer *layers, int max, int *width, int 
     }
     int n = s_ly_ok ? ly_layers(layers, max, width, height) : 0;
     ++s_pf_ly[n > 0 ? 0 : 1];
+    s_extras.layer_soften = n > 0 && s_present_rate > 60   /* this picture's still softening */
+                          ? (float)(s_still_prev + (s_still_cur - s_still_prev) * s_phase) : 0.0f;
     if (n > 0 && s_ly_smooth && (s_frame % 60 == 0 || (s_vscroll_age < VSCROLL_HOLD && s_frame % 4 == 0))) {   /* and during vertical scrolls */
         if (s_ck_on < 0) { const char *e = getenv("MM2_LAYER_CHECK"); s_ck_on = e && e[0] == '1'; }
         if (s_ck_on) ly_check(layers, n, *width, *height);
@@ -2505,6 +2573,8 @@ static void load_setting(void *ctx, const char *key, const char *value)
     else if (!strcmp(key, "ColourFade"))     s_cfade = s_cfade_saved = clampi(v, 0, 1);
     else if (!strcmp(key, "FlowingColours")) s_flow = s_flow_saved = clampi(v, 0, FLOW_MODES - 1);
     else if (!strcmp(key, "SoftenMenus"))    s_soften = s_soften_saved = clampi(v, 0, SOFTEN_MODES - 1);
+    else if (!strcmp(key, "NoSlowdown"))     s_noslow = v != 0;
+    else if (!strcmp(key, "StillSoften"))    s_still = s_still_saved = clampi(v, 0, 100);
     s_crop = s_crop_saved;
 }
 
@@ -2528,6 +2598,8 @@ static void save_settings(void *ctx, FILE *f)
     fprintf(f, "ColourFade = %d\n", s_cfade_saved);
     fprintf(f, "FlowingColours = %d\n", s_flow_saved);
     fprintf(f, "SoftenMenus = %d\n", s_soften_saved);
+    fprintf(f, "StillSoften = %d\n", s_still_saved);
+    fprintf(f, "NoSlowdown = %d\n", s_noslow > 0);
     fprintf(f, "ScreenType = %d\n", s_screen_saved);
     fprintf(f, "Even60 = %d\n", s_even60_saved);
 }
@@ -2535,6 +2607,13 @@ static void save_settings(void *ctx, FILE *f)
 static void power_on(void *ctx)
 {
     (void)ctx;
+    {
+        static int told;
+        const char *e = getenv("MM2_STILL_SOFT");
+        if (!told && e && *e) s_still = clampi(atoi(e), 0, 100);   /* this run only; config keeps its own */
+        if (!told++) fprintf(stderr, "[mm2] still softening %d%%%s\n", s_still,
+                             !s_still ? " (off)" : s_present_rate > 60 ? "" : " (off: needs 120-240 pictures a second)");
+    }
     s_frame = 0;
     s_prepared = -1;
     smooth_reset();
@@ -2555,7 +2634,12 @@ static void frame_end(void *ctx)
     long f = s_frame++;
     s_phase = 0;
     s_extras.present_rate = (unsigned)s_present_rate;
+    if (s_noslow >= 0) {   /* every frame: a loaded save state brings its own value */
+        unsigned want = s_noslow ? NOSLOW_LINES : 0;
+        if (cyc_extra_scanlines() != want) cyc_set_extra_scanlines(want);
+    }
     bands_frame();
+    still_frame();
     glide_frame(s_nband > 0, s_cam_dx, s_cam_dy);
     {   /* lag frames (s_lag_mode) */
         static uint8_t prev_oam[256];
@@ -2606,6 +2690,8 @@ static const CycHostOption s_options[] = {
     { "--char-glide",      true, "0|1: characters glide between frames (with --present-rate)" },
     { "--steady-shots",    true, "0|1: shots the game blinks are drawn every frame (with --char-glide)" },
     { "--camera-easing",   true, "0|1: Quick / Gentle starts and stops of the scenery" },
+    { "--no-slowdown",     true, "0|1: more time per frame for the game's code, so it skips no frames" },
+    { "--still-soft",      true, "N: still softening in percent for this run (default 55, 0 off)" },
     { "--plain",           true, "0|1: 1 shows the engine's own picture (no crop, no redraw), for comparing" },
 };
 
@@ -2634,6 +2720,8 @@ static bool option(void *ctx, const char *name, const char *value)
     if (!strcmp(name, "--char-glide"))      return parse_int(value, 0, 1, &s_glide);
     if (!strcmp(name, "--steady-shots"))    return parse_int(value, 0, 1, &s_shots);
     if (!strcmp(name, "--camera-easing"))   return parse_int(value, 0, 1, &s_ease);
+    if (!strcmp(name, "--no-slowdown"))     return parse_int(value, 0, 1, &s_noslow);
+    if (!strcmp(name, "--still-soft"))      return parse_int(value, 0, 100, &s_still);
     if (!strcmp(name, "--plain"))           return parse_int(value, 0, 1, &s_plain);
     if (!strcmp(name, "--present-scale"))   return parse_int(value, 1, SCALE_MAX, &s_scale);
     FILE **fp = !strcmp(name, "--scroll-log") ? &s_scroll_log
@@ -2663,6 +2751,8 @@ static const char *const FLASH_CHOICES[] = { "As the game", "Soft", "Steady glow
 static const char *const CFADE_CHOICES[] = { "As the game", "Smooth" };
 static const char *const FLOW_CHOICES[] = { "As the game", "Calm", "Still" };
 static const char *const SOFTEN_CHOICES[] = { "Off", "Light", "Strong" };
+static const char *const STILL_CHOICES[] = { "Off", "Light (40%)", "Medium (55%)", "Strong (70%)" };
+static const int STILL_VALUES[] = { 0, 40, 55, 70 };
 static const char *const SCREEN_CHOICES[] = { "High-refresh monitor (240)", "60 Hz TV (plasma, CRT)" };
 static const char *const CROP_CHOICES[] = { "Off", "Standard", "More", "Custom (config.ini)" };
 static const Crop CROP_PRESETS[] = { { 0, 0, 0, 0 }, { 8, 8, 8, 8 }, { 12, 12, 12, 12 } };
@@ -2700,6 +2790,11 @@ static const RecompRuntimeUiItem s_menu[] = {
       "Runs the next NES frame on a second CPU core while the in-between pictures are shown, so they "
       "are evenly spaced and none are skipped. Off: one core (pictures can only come after each frame).",
       RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, NULL, 0, NULL },
+    { "mm2.noslow", "Smooth motion", "No slowdown",
+      "The NES slows down when a lot is on screen (Wood Man's birds, Bubble Man's shrimp). On: the game "
+      "gets more time for each frame, so those spots run at full speed - and are a little harder. "
+      "Off: as on the NES.",
+      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, NULL, 0, NULL },
     { "mm2.flash", "Picture", "Screen flashes",
       "The whole-screen white flashes (a Wily boss exploding, the castle map, choosing a stage, the last fights). "
       "Steady glow: a gentle constant brightening instead of blinking. Soft: the flashes at a third. "
@@ -2710,10 +2805,16 @@ static const RecompRuntimeUiItem s_menu[] = {
       "Calm: they keep flowing in soft, close colours, without the bright white. "
       "Still: the same soft colours, held still. Only the water changes, nothing else on the screen.",
       RECOMP_RUNTIME_UI_CHOICE, 0, FLOW_MODES - 1, 1, FLOW_CHOICES, FLOW_MODES, NULL },
+    { "mm2.still", "Picture", "Still softening",
+      "For LED/LCD monitors: when the screen is still, the picture is softened very slightly; it fades "
+      "out as the camera moves and back in as it stops, so starting and stopping no longer flips "
+      "the picture from soft (moving) to razor sharp (still). Needs 120-240 pictures a second "
+      "and Linear filter off.",
+      RECOMP_RUNTIME_UI_CHOICE, 0, 3, 1, STILL_CHOICES, 4, STILL_VALUES },
     { "mm2.soften", "Picture", "Soften menu screens",
       "The continue screen is a grid of tiles with thin dark lines that can seem "
       "to flash. Light: each pixel is blended a little with its neighbours, so the grid is calm. "
-      "Strong: more. The stages and the stage select stay sharp.",
+      "Strong: more. Only that screen; the stages have Still softening.",
       RECOMP_RUNTIME_UI_CHOICE, 0, SOFTEN_MODES - 1, 1, SOFTEN_CHOICES, SOFTEN_MODES, NULL },
     { "mm2.cfade", "Smooth motion", "Colour cycling",
       "Colours the game cycles (water, clouds) change in sudden steps. "
@@ -2765,6 +2866,11 @@ static int menu_get(void *ctx, const RecompRuntimeUiItem *it, int *out)
     else if (key_is(it, "mm2.cfade")) *out = s_cfade;
     else if (key_is(it, "mm2.flow")) *out = s_flow;
     else if (key_is(it, "mm2.soften")) *out = s_soften;
+    else if (key_is(it, "mm2.noslow")) *out = s_noslow > 0;
+    else if (key_is(it, "mm2.still")) {
+        *out = 55;                                 /* another value from config.ini shows as Medium */
+        for (int i = 0; i < 4; ++i) if (STILL_VALUES[i] == s_still) *out = STILL_VALUES[i];
+    }
     else if (key_is(it, "mm2.screen")) *out = s_screen;
     else if (key_is(it, "mm2.even60")) *out = s_even60;
     else if (key_is(it, "mm2.order")) *out = s_order;
@@ -2800,6 +2906,8 @@ static int menu_set(void *ctx, const RecompRuntimeUiItem *it, int v)
     else if (key_is(it, "mm2.cfade")) s_cfade = s_cfade_saved = clampi(v, 0, 1);
     else if (key_is(it, "mm2.flow")) { s_flow = s_flow_saved = clampi(v, 0, FLOW_MODES - 1); s_prepared = -1; }
     else if (key_is(it, "mm2.soften")) { s_soften = s_soften_saved = clampi(v, 0, SOFTEN_MODES - 1); s_prepared = -1; }
+    else if (key_is(it, "mm2.noslow")) s_noslow = v != 0;   /* from the next frame (frame_end) */
+    else if (key_is(it, "mm2.still")) s_still = s_still_saved = clampi(v, 0, 100);
     else if (key_is(it, "mm2.order")) { s_order = s_order_saved = clampi(v, 0, 1); s_prepared = -1; }
     else if (key_is(it, "mm2.crop")) {
         if (v < 0 || v > 2) return 0;              /* Custom: edit config.ini */
@@ -2813,7 +2921,7 @@ static int menu_enabled(void *ctx, const RecompRuntimeUiItem *it)
 {
     (void)ctx;
     if (key_is(it, "mm2.order")) return s_unlimit;
-    if (key_is(it, "mm2.thread")) return s_present_rate > 60;
+    if (key_is(it, "mm2.thread") || key_is(it, "mm2.still")) return s_present_rate > 60;
     if (key_is(it, "mm2.glide") || key_is(it, "mm2.ease")) return smooth_rate();
     if (key_is(it, "mm2.even60")) return s_present_rate <= 60;
     if (key_is(it, "mm2.shots")) return smooth_rate() && s_glide;

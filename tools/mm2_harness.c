@@ -35,6 +35,8 @@ uint32_t cyc_render_color(int i){return (uint32_t)i;}
 uint8_t cyc_render_palette(int e){(void)e;return 0;}
 uint32_t cyc_render_color_value(uint8_t v){return v;}
 void cyc_render_capture_background(bool e){(void)e;}
+unsigned cyc_extra_scanlines(void){return 0;}
+bool cyc_set_extra_scanlines(unsigned n){(void)n;return true;}
 bool cyc_render_background(uint32_t *o){(void)o;return false;}
 const uint32_t *cyc_render_present(int *w,int *h){*w=*h=0;return NULL;}
 const uint8_t *cyc_frame_bg_opaque(void){static uint8_t z[256*240];return z;}

@@ -5,7 +5,7 @@
 # - "Run workflow" on the Actions tab: test build; the file appears as an
 #   artifact at the bottom of the run's page.
 # Releases are built on the maintainer's CachyOS machine with
-# tools/release/build-appimage.sh (the same packaging) and uploaded with
+# tools/release/make_appimage.sh (the same packaging) and uploaded with
 # gh release create, so the released file is the one that was played.
 #
 # The ROM comes from the MM2_ROM_* repository secrets
@@ -99,12 +99,12 @@ jobs:
           if find "$app" -iname '*.nes' | grep -q .; then echo "ROM in package" >&2; exit 1; fi
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
-          ARCH=x86_64 ./appimagetool --appimage-extract-and-run "$app" Megaman2EasyOnEyes.appimage
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run "$app" Megaman2EasyOnEyes.AppImage
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Megaman2EasyOnEyes.appimage
-          path: Megaman2EasyOnEyes.appimage
+          name: Megaman2EasyOnEyes.AppImage
+          path: Megaman2EasyOnEyes.AppImage
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -128,4 +128,4 @@ jobs:
           gh release create "${{ github.ref_name }}" \
             --title "Mega Man 2: Easy on the Eyes ${{ github.ref_name }}" \
             --notes-file packaging/RELEASE_NOTES.md \
-            dist/Megaman2EasyOnEyes.appimage
+            dist/Megaman2EasyOnEyes.AppImage

@@ -388,3 +388,33 @@ WATERFALLS option (FlowingColours, menu Picture -> "Water & clouds": As the game
  (30,31,21,31) every 17 frames but entry 2 (30,31) only in pairs 51 frames apart -> entry 2 dropped out
  of "flowing" and back 69 times in 2400 frames (raw/calm inner ring). Fix: 180-frame hold once flowing,
  and a palette flows as one (its other changing entries join). Sim: entries 1+2 flowing continuously.
+
+## Dec 23, 2026: Still softening (v2.2.0), from Ninja Gaiden 1/2 and Double Dragon II
+- Engine a24b60f -> db50040 (gabbycat4/nesrecomp dd2-240hz, DD2's): layer_soften, plus
+  every frame on the emulation thread also after a late one.
+- Game (mm2_extras.c "still softening"): still_frame() in frame_end after bands_frame;
+  present_layers sets s_extras.layer_soften. Named s_still*: s_soft* is SoftenMenus.
+  Config StillSoften (default 55, first 40), menu Picture -> Still softening Off/40/55/70,
+  --still-soft N, env MM2_STILL_SOFT. Only PresentRate > 60.
+- NEW here (not in NG/DD2): STILL_HOLD. Slow scrolls (0.38/0.50 px a frame) made the blur
+  pulse. Replayed 370,750 recorded frames (658 segments): up/down turns while moving
+  5711 -> 281; share of the blur already back at a stop 0.68 -> 0.63.
+- Energy bars are sprites, no split: they soften with the picture (NG keeps its bar sharp).
+- tools/release/build-appimage.sh is now make_appimage.sh (the AppImage Builder looks for
+  that name) and writes Megaman2EasyOnEyes.AppImage (was .appimage).
+- Dec 23, later: user still saw a flash in Wood Man's trees at 40 %. Her screenshot: the softening
+  WAS on (exactly 40 %). First idea WRONG and taken out again ("even light": keep the blur from
+  darkening fine dots, engine cyc_sdl.c): it assumed the monitor shows moving dots as bright as still ones.
+- Dec 23, megamanflash.mp4 (phone slow motion, that "even light" build, 7 starts/stops; phone calibrated
+  against the screenshot): moving, the screen gets DARKER: dark trees 12 %, grass 8, trunks 6, light trees 4,
+  ground 3; it lags the camera ~6 frames and lingers after the stop. (LED panel slow from black to a dark
+  colour, probably; the phone's own processing can't be ruled out.) The plain blur darkens the still picture
+  in the same places, so it is what's wanted. Mismatch moving/still, 5 areas: off 8.8 %, plain 40 % 2.7,
+  50 % 1.7, 55 % 1.5, 70 % 2.6, "even light" 7.5. Now: default 55 %, menu Off/40/55/70, fade over 12 frames
+  (was 6). Engine unchanged: db50040.
+- Dec 23 USER: 55 % "worked great ... what I needed". perf_trees.log: 297 windows, 0 CPU pictures (softening never skipped).
+- Dec 23 NO SLOWDOWN (config NoSlowdown, menu Smooth motion, --no-slowdown, default off): the engine's
+  extra scanlines (128, cyc_set_extra_scanlines, MMC1 ok), set in frame_end because a save state restores its own.
+  Measured headless on exact replays, $1C (the game's frame counter) standing still = a skipped frame: bird fights
+  17 / 14 / 4 -> 0 from 32 lines on. Loading screens keep a few. Sound: same length and pitch.
+  Emulation about 20 % more work a frame. Not tested: Bubble Man's shrimp (the November recordings don't load any more).
